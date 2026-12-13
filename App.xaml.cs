@@ -51,6 +51,7 @@ namespace PhoneSync
             Win = new MainWindow(); // created hidden: the app always starts in the tray
             TrayIcon = new Tray();
             Ctl.Start();
+            if (Array.IndexOf(e.Args, "--demo") >= 0) Ctl.AddDemo();   // 20 sample notifications, to check the layout
         }
 
         internal static void Quit()

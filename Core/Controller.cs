@@ -40,6 +40,8 @@ namespace PhoneSync.Core
         public LinkState State => Link.State;
         public bool IsConnected => Link.State == LinkState.Connected;
         public string StatusLine => Link.State == LinkState.Connected ? $"Connected via {Link.TransportText}" : Link.StatusText;
+        /// <summary>One word for the header: "Wi-Fi", "Bluetooth" or "USB". Empty when not connected.</summary>
+        public string TransportWord => !IsConnected ? "" : Link.TransportText.StartsWith("Bluetooth") ? "Bluetooth" : Link.TransportText;
         public string PhoneTitle => !string.IsNullOrEmpty(Info.Model) ? Info.Model : (string.IsNullOrEmpty(_cfg.PhoneName) ? "No phone paired" : _cfg.PhoneName);
         public int UnreadCount => Items.Count(i => !i.Read);
 
@@ -76,7 +78,7 @@ namespace PhoneSync.Core
 
         private void OnState()
         {
-            Raise(nameof(State)); Raise(nameof(IsConnected)); Raise(nameof(StatusLine)); Raise(nameof(PhoneTitle));
+            Raise(nameof(State)); Raise(nameof(IsConnected)); Raise(nameof(StatusLine)); Raise(nameof(TransportWord)); Raise(nameof(PhoneTitle));
         }
 
         // ---------------- messages from the phone ----------------
@@ -334,7 +336,7 @@ namespace PhoneSync.Core
                 SaveSoon();
             }
             foreach (var it in Items.ToList())
-                if (!seen.Contains(it.Key) && !it.Gone)
+                if (!seen.Contains(it.Key) && !it.Gone && !IsDemo(it))   // samples are not on the phone: keep them
                 {
                     if (_cfg.RemoveWhenGoneOnPhone) Items.Remove(it); else it.Gone = true;
                 }
@@ -427,6 +429,13 @@ namespace PhoneSync.Core
             SaveSoon();
         }
 
+        /// <summary>Marks all read (also in the phone apps, like WhatsApp), then clears the list.</summary>
+        public void ReadAndClearAll()
+        {
+            MarkAllRead();
+            ClearAll();
+        }
+
         public void ForgetPhone()
         {
             _cfg.PhoneId = "";
@@ -483,6 +492,56 @@ namespace PhoneSync.Core
             catch { return null; }
         }
 
+        // ---------------- sample notifications (start with --demo) ----------------
+
+        private const string DemoPrefix = "demo|";
+        private static bool IsDemo(NotificationItem n) => n.Key != null && n.Key.StartsWith(DemoPrefix);
+
+        /// <summary>Adds 20 different sample notifications, to check the layout. They are not saved to disk.</summary>
+        public void AddDemo()
+        {
+            long now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+            int k = 0;
+            void Add(string pkg, string app, int minAgo, string title, string text, bool read = false, params string[] actions)
+            {
+                var n = new NotificationItem { Key = DemoPrefix + (k++), Pkg = pkg, App = app, When = now - minAgo * 60_000L, Read = read };
+                for (int i = 0; i < actions.Length; i++)
+                    n.Actions.Add(new NotifAction { Index = i, Title = actions[i], Reply = actions[i] == "Reply" });
+                n.Title = title;
+                n.Text = text;
+                n.Icon = IconFor(pkg);
+                Items.Add(n);
+            }
+            Add("com.whatsapp", "WhatsApp", 1, "Ayesha", "Are we still meeting at 5?", false, "Reply", "Mark as read");
+            Add("com.whatsapp", "WhatsApp", 3, "Ayesha", "I am leaving the office now", false, "Reply", "Mark as read");
+            Add("com.whatsapp", "WhatsApp", 9, "Ayesha", "Ok 👍", false, "Reply", "Mark as read");
+            Add("com.google.android.apps.messaging", "Messages", 2, "HBL", "Your OTP for login is 482913. It is valid for 5 minutes. Do not share it with anyone.");
+            Add("com.google.android.gm", "Gmail", 5, "Jira", "[PS-142] Footer buttons look wrong on small windows. Assigned to you.", false, "Archive", "Reply");
+            Add("com.slack", "Slack", 7, "#releases", "Bilal: Build 2.4.1 is ready for QA. Notes: https://example.com/releases/2.4.1");
+            Add("com.google.android.calendar", "Calendar", 12, "Stand-up meeting", "10:30 – 10:45 · Meet room 2");
+            Add("com.whatsapp", "WhatsApp", 15, "Family Group", "Mom: Dinner at 8. Do not be late!", false, "Reply", "Mark as read");
+            Add("com.whatsapp", "WhatsApp", 18, "Family Group", "Ali: I will bring the dessert 🍰", false, "Reply", "Mark as read");
+            Add("com.android.vending", "Google Play", 25, "3 apps updated", "Chrome, Maps and YouTube were updated.", true);
+            Add("com.google.android.youtube", "YouTube", 40, "New video from Tech Talks", "The fastest way to build desktop apps in 2026");
+            Add("com.daraz.android", "Daraz", 55, "Your order is on the way", "Order #882140 was shipped. It arrives tomorrow between 10 AM and 2 PM.", true);
+            Add("com.google.android.apps.maps", "Maps", 70, "Traffic on your route", "Heavy traffic on Shahrah-e-Faisal. Your drive home takes 45 min.");
+            Add("com.linkedin.android", "LinkedIn", 95, "Sara Khan", "Sara viewed your profile.", true);
+            Add("com.google.android.gm", "Gmail", 130, "GitHub", "A new sign-in to your account was detected from Windows. If this was not you, change your password now.", false, "Archive");
+            Add("com.android.systemui", "System", 180, "Battery low", "26% left. Turn on Battery Saver?", true);
+            Add("com.spotify.music", "Spotify", 240, "Now playing", "Coke Studio · Pasoori");
+            Add("com.instagram.android", "Instagram", 600, "zain.dev", "liked your photo.", true);
+            Add("com.google.android.apps.photos", "Photos", 1440, "Memories", "Look back on this day 3 years ago. You have 24 photos and 2 videos from your trip to Hunza. Tap to see them and make a short movie.", true);
+            Add("com.microsoft.teams", "Teams", 2900, "Weekly sync", "Hamza: Please review the PhoneSync design doc before Monday. I added comments on the header and the footer layout.", false, "Reply");
+            var sorted = Items.OrderByDescending(i => i.When).ToList();
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                int at = Items.IndexOf(sorted[i]);
+                if (at != i) Items.Move(at, i);
+            }
+            Raise(nameof(UnreadCount));
+            Regroup();
+        }
+
         // ---------------- history on disk ----------------
 
         private void SaveSoon() { _saveTimer.Stop(); _saveTimer.Start(); }
@@ -494,7 +553,7 @@ namespace PhoneSync.Core
             {
                 Directory.CreateDirectory(Settings.Dir);
                 var tmp = HistoryFile + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(Items.Where(i => i.Call == null).ToList()));   // calls are not kept
+                File.WriteAllText(tmp, JsonSerializer.Serialize(Items.Where(i => i.Call == null && !IsDemo(i)).ToList()));   // calls and samples are not kept
                 File.Move(tmp, HistoryFile, true);
                 File.WriteAllText(HiddenFile + ".tmp", JsonSerializer.Serialize(_hidden));
                 File.Move(HiddenFile + ".tmp", HiddenFile, true);

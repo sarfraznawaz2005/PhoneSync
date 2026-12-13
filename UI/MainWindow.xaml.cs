@@ -37,15 +37,15 @@ namespace PhoneSync.UI
             // refresh after the view has handled the current list change, or it can show a card twice
             _ctl.Regrouped += () => Dispatcher.BeginInvoke(new Action(() => { _view?.Refresh(); Refresh(); }), DispatcherPriority.Background);
             _ctl.ClipFromPhone += OnClipFromPhone;
-            // the list shows group heads only, and only what matches the search
+            // the list shows group heads only
             _view = System.Windows.Data.CollectionViewSource.GetDefaultView(_ctl.Items);
-            _view.Filter = o => o is NotificationItem n && n.GroupHead == null && Matches(n, _search);
+            _view.Filter = o => o is NotificationItem n && n.GroupHead == null;
             // clipboard watch for "send PC clipboard to phone" (needs a window handle even while hidden)
             var hwnd = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
             System.Windows.Interop.HwndSource.FromHwnd(hwnd).AddHook(ClipHook);
             AddClipboardFormatListener(hwnd);
             _footerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-            _footerTimer.Tick += (_, __) => { FooterMsg.Text = ""; _footerTimer.Stop(); };
+            _footerTimer.Tick += (_, __) => { _footerTimer.Stop(); FadeFlash(false); };
 
             // closing or minimising only hides the window; Exit is in the tray menu
             Closing += (_, e) => { e.Cancel = true; HideToTray(); };
@@ -62,25 +62,6 @@ namespace PhoneSync.UI
         }
 
         private ICollectionView _view;
-        private string _search = "";
-
-        private static bool Matches(NotificationItem n, string q)
-        {
-            if (string.IsNullOrEmpty(q)) return true;
-            bool Has(string s) => s != null && s.Contains(q, StringComparison.OrdinalIgnoreCase);
-            return Has(n.App) || Has(n.Title) || Has(n.Text) || n.Members.Any(m => Has(m.Text));
-        }
-
-        private void Search_Changed(object s, TextChangedEventArgs e)
-        {
-            _search = SearchBox.Text.Trim();
-            SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            SearchClear.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            _view?.Refresh();
-            Refresh();
-        }
-
-        private void SearchClear_Click(object s, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
 
         // ---------------- clipboard ----------------
 
@@ -162,9 +143,9 @@ namespace PhoneSync.UI
                 _ => "Bad",
             });
             bool none = _view == null ? _ctl.Items.Count == 0 : _view.IsEmpty;
-            EmptyText.Text = _ctl.Items.Count > 0 && none ? "No matches." : "No notifications yet.";
             EmptyText.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
             InfoRow.Visibility = _ctl.IsConnected ? Visibility.Visible : Visibility.Collapsed;
+            StatusRow.Visibility = _ctl.IsConnected ? Visibility.Collapsed : Visibility.Visible;   // when connected, the link type shows on the first line
             string warn = null;
             if (_ctl.IsConnected && !_ctl.Info.ListenerOn)
                 warn = "Notification access is OFF on the phone. Open PhoneSync on the phone and tap \"Allow notification access\".";
@@ -172,14 +153,36 @@ namespace PhoneSync.UI
             WarnBox.Visibility = warn == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
+        /// <summary>Shows a short message in a box over the bottom of the list. It fades away after 5 s.</summary>
         private void Footer(string msg)
         {
             FooterMsg.Text = msg;
+            FadeFlash(true);
             _footerTimer.Stop();
             _footerTimer.Start();
         }
 
+        private void FadeFlash(bool show)
+        {
+            var anim = new System.Windows.Media.Animation.DoubleAnimation(show ? 1 : 0, TimeSpan.FromMilliseconds(show ? 150 : 300));
+            if (show) FlashBox.Visibility = Visibility.Visible;
+            else anim.Completed += (_, __) => { if (!_footerTimer.IsEnabled) FlashBox.Visibility = Visibility.Collapsed; };
+            FlashBox.BeginAnimation(OpacityProperty, anim);
+        }
+
         // ---------------- show / hide ----------------
+
+        // no title bar: drag the header to move the window (buttons handle their own clicks)
+        private void Header_MouseDown(object s, MouseButtonEventArgs e)
+        {
+            if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+        }
+
+        // Esc hides the window to the tray (the title bar's X is gone)
+        private void Window_KeyDown(object s, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; HideToTray(); }
+        }
 
         private long _deactivatedAt, _autoHiddenAt;
 
@@ -252,6 +255,8 @@ namespace PhoneSync.UI
         private void MarkAllRead_Click(object s, RoutedEventArgs e) => _ctl.MarkAllRead();
 
         private void ClearAll_Click(object s, RoutedEventArgs e) => _ctl.ClearAll();
+
+        private void ReadAndClear_Click(object s, RoutedEventArgs e) => _ctl.ReadAndClearAll();
 
         // ---------------- card actions ----------------
 
