@@ -1,0 +1,528 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace PhoneSync.Core
+{
+    /// <summary>App logic: the notification list, phone info, and commands. All public members run on the UI thread.</summary>
+    internal sealed class Controller : Bindable
+    {
+        private readonly Settings _cfg;
+        private readonly Dispatcher _ui;
+        private readonly Dictionary<string, ImageSource> _icons = new();
+        private readonly DispatcherTimer _saveTimer;
+        private static string HistoryFile => Path.Combine(Settings.Dir, "history.json");
+        private static string HiddenFile => Path.Combine(Settings.Dir, "hidden.json");
+
+        // Items the user removed on the PC while they are still on the phone: key -> version.
+        // A reconnect or sync sends them again; they stay hidden until the app changes them (new message).
+        private Dictionary<string, string> _hidden = new();
+        private static string Version(NotificationItem n) => $"{n.Title}\u0001{n.When}";
+        private void Hide(NotificationItem n) { if (!string.IsNullOrEmpty(n.Key)) _hidden[n.Key] = Version(n); }
+        private static string IconDir => Path.Combine(Settings.Dir, "icons");
+
+        public Connection Link { get; }
+        public ObservableCollection<NotificationItem> Items { get; } = new();
+        public PhoneInfo Info { get; } = new();
+
+        private string _pairCode;
+        public string PairCode { get => _pairCode; private set { if (Set(ref _pairCode, value)) Raise(nameof(IsPairing)); } }
+        public bool IsPairing => !string.IsNullOrEmpty(PairCode);
+
+        public LinkState State => Link.State;
+        public bool IsConnected => Link.State == LinkState.Connected;
+        public string StatusLine => Link.State == LinkState.Connected ? $"Connected via {Link.TransportText}" : Link.StatusText;
+        public string PhoneTitle => !string.IsNullOrEmpty(Info.Model) ? Info.Model : (string.IsNullOrEmpty(_cfg.PhoneName) ? "No phone paired" : _cfg.PhoneName);
+        public int UnreadCount => Items.Count(i => !i.Read);
+
+        public event Action<NotificationItem> NewNotification;
+        public event Action<string> Toast;   // short status message for the user
+        public event Action Regrouped;       // group heads changed: the list view must refresh its filter
+        public event Action<string> ClipFromPhone;
+
+        public bool Paused => _cfg.Paused;
+        public bool IsMuted(string pkg) => _cfg.MutedApps.Any(m => m.Pkg == pkg);
+
+        public Controller(Settings cfg, Dispatcher ui)
+        {
+            _cfg = cfg;
+            _ui = ui;
+            Link = new Connection(cfg);
+            Link.StateChanged += () => _ui.BeginInvoke(new Action(OnState));
+            Link.PairingCode += c => _ui.BeginInvoke(new Action(() => PairCode = c));
+            Link.Message += m => _ui.BeginInvoke(new Action(() => Handle(m)));
+            Info.PropertyChanged += (_, __) => Raise(nameof(PhoneTitle));
+            Items.CollectionChanged += (_, __) => { Raise(nameof(UnreadCount)); Regroup(); };
+            _saveTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, __) => SaveHistoryNow(), _ui);
+            LoadHistory();
+        }
+
+        public void Start(bool pairNew = false) => Link.Start(pairNew);
+        public void Restart(bool pairNew = false) => Link.Start(pairNew);
+
+        public void Shutdown()
+        {
+            Link.Stop();
+            SaveHistoryNow();
+        }
+
+        private void OnState()
+        {
+            Raise(nameof(State)); Raise(nameof(IsConnected)); Raise(nameof(StatusLine)); Raise(nameof(PhoneTitle));
+        }
+
+        // ---------------- messages from the phone ----------------
+
+        private void Handle(JsonObject m)
+        {
+            switch ((string)m["t"])
+            {
+                case "info":
+                    Info.Update(m);
+                    if (m["ips"] is JsonArray ips) RememberHosts(ips.Select(x => (string)x).Where(x => !string.IsNullOrWhiteSpace(x)).ToList());
+                    break;
+                case "icon":
+                    SaveIcon((string)m["pkg"], (string)m["png"]);
+                    break;
+                case "clip":
+                    var clip = (string)m["text"];
+                    if (!string.IsNullOrEmpty(clip)) ClipFromPhone?.Invoke(clip);
+                    break;
+                case "list":
+                    if (Paused) { PausedSkip(m["items"] as JsonArray); break; }
+                    MergeList(m["items"] as JsonArray);
+                    if ((bool?)m["listener"] == false) Info.ListenerOn = false;
+                    break;
+                case "posted":
+                    if (m["n"] is JsonObject n)
+                    {
+                        if (Paused) { PausedSkip(new JsonArray(n.DeepClone())); break; }
+                        Upsert(NotificationItem.FromJson(n), true);
+                    }
+                    break;
+                case "removed":
+                    var key = (string)m["key"];
+                    if (key != null && _hidden.Remove(key)) SaveSoon();
+                    var it = Items.FirstOrDefault(i => i.Key == key);
+                    if (it != null && it.Call != null) { Items.Remove(it); break; }   // call ended: calls are not kept
+                    if (it != null)
+                    {
+                        if (_cfg.RemoveWhenGoneOnPhone) Items.Remove(it); else it.Gone = true;
+                        SaveSoon();
+                    }
+                    break;
+                case "result":
+                    var k = (string)m["key"];
+                    var target = Items.FirstOrDefault(i => i.Key == k);
+                    var msg = (string)m["msg"];
+                    if (target != null) target.Status = (bool?)m["ok"] == true ? "✓ " + msg : "⚠ " + msg;
+                    else Toast?.Invoke(msg);
+                    break;
+            }
+        }
+
+        /// <summary>Keep the phone's current addresses first, then older ones (up to 8), so a later
+        /// connect can try every network the phone was seen on.</summary>
+        private void RememberHosts(List<string> now)
+        {
+            var merged = now.Concat(_cfg.KnownHosts ?? new()).Distinct().Take(8).ToList();
+            if (_cfg.KnownHosts != null && merged.SequenceEqual(_cfg.KnownHosts)) return;
+            _cfg.KnownHosts = merged;   // a new list: the connect thread reads it without a lock
+            _cfg.Save();
+        }
+
+        /// <summary>While paused, notifications are not shown or saved. They are remembered as removed,
+        /// so they do not appear after Resume either (until the app changes them).</summary>
+        private void PausedSkip(JsonArray arr)
+        {
+            if (arr == null) return;
+            foreach (var j in arr.OfType<JsonObject>())
+            {
+                var f = NotificationItem.FromJson(j);
+                if (string.IsNullOrEmpty(f.Key) || f.Call != null) continue;
+                var old = Items.FirstOrDefault(i => i.Key == f.Key);
+                if (old != null && old.Title == f.Title && old.Text == f.Text) continue; // already shown before the pause
+                Hide(f);
+            }
+            SaveSoon();
+        }
+
+        public void SetPaused(bool on)
+        {
+            if (_cfg.Paused == on) return;
+            _cfg.Paused = on;
+            _cfg.Save();
+            Raise(nameof(Paused));
+        }
+
+        /// <summary>Hide an app's notifications (hideAll) or only its popups.</summary>
+        public void Mute(string pkg, string name, bool hideAll)
+        {
+            _cfg.MutedApps.RemoveAll(m => m.Pkg == pkg);
+            _cfg.MutedApps.Add(new MutedApp { Pkg = pkg, Name = string.IsNullOrEmpty(name) ? pkg : name, HideAll = hideAll });
+            _cfg.Save();
+            if (hideAll)
+                foreach (var n in Items.Where(i => i.Pkg == pkg).ToList()) Items.Remove(n);
+            SaveSoon();
+        }
+
+        public void Unmute(string pkg)
+        {
+            if (_cfg.MutedApps.RemoveAll(m => m.Pkg == pkg) == 0) return;
+            _cfg.Save();
+            Sync();   // bring back its notifications that are still on the phone
+        }
+
+        public Task<bool> SendClipboardAsync(string text) =>
+            Link.SendAsync(new JsonObject { ["t"] = "clip", ["text"] = text.Length > 100_000 ? text.Substring(0, 100_000) : text });
+
+        public Task<bool> RingAsync(bool on) => Link.SendAsync(new JsonObject { ["t"] = on ? "ring" : "stopRing" });
+
+        private string _groupSig = "";
+        /// <summary>Group by chat: notifications with the same app and title fold under the newest one.
+        /// Each Android notification stays its own item (reply, Mark Read and removal need its key).</summary>
+        private void Regroup()
+        {
+            var heads = new Dictionary<string, NotificationItem>();
+            var members = new Dictionary<NotificationItem, List<NotificationItem>>();
+            var sig = new System.Text.StringBuilder();
+            foreach (var i in Items.OrderByDescending(x => x.When))
+            {
+                NotificationItem head = null;
+                if (!i.IsCall && !i.IsSmsCopy && !string.IsNullOrWhiteSpace(i.Title))
+                {
+                    var g = i.Pkg + "\u0001" + i.Title;
+                    if (heads.TryGetValue(g, out head)) members[head].Add(i);
+                    else { heads[g] = i; members[i] = new List<NotificationItem>(); }
+                }
+                i.GroupHead = head;
+                if (head != null) sig.Append(i.Key).Append('>').Append(head.Key).Append('|');
+            }
+            foreach (var i in Items)
+            {
+                var m = members.TryGetValue(i, out var l) ? l : new List<NotificationItem>();
+                if (m.Count != i.Members.Count || !m.SequenceEqual(i.Members)) i.SetMembers(m);
+            }
+            var s = sig.ToString();
+            if (s == _groupSig) return;
+            _groupSig = s;
+            Regrouped?.Invoke();
+        }
+
+        private void Upsert(NotificationItem fresh, bool announce)
+        {
+            if (string.IsNullOrEmpty(fresh.Key)) return;
+            fresh.Icon = IconFor(fresh.Pkg);
+            // calls: show only while ringing
+            if (fresh.Call != null && fresh.Call != "incoming")
+            {
+                var c = Items.FirstOrDefault(i => i.Key == fresh.Key);
+                if (c != null) Items.Remove(c);
+                return;
+            }
+            var mute = _cfg.MutedApps.FirstOrDefault(x => x.Pkg == fresh.Pkg);
+            if (mute != null)
+            {
+                if (mute.HideAll) return;
+                announce = false;
+            }
+            if (_hidden.TryGetValue(fresh.Key, out var ver))
+            {
+                if (ver == Version(fresh)) return;   // removed by the user, not changed since
+                _hidden.Remove(fresh.Key);           // the app changed it: show it again
+                SaveSoon();
+            }
+            var old = Items.FirstOrDefault(i => i.Key == fresh.Key);
+            // keep the full SMS text that was merged in earlier (the phone sends the hidden text again on each update)
+            if (old?.SmsText != null && fresh.LooksHidden) { fresh.SmsText = old.SmsText; fresh.Text = old.SmsText; }
+            if (old == null && MergeSms(fresh, ref announce)) return;
+            bool isNew = old == null;
+            bool changed = isNew || old.Title != fresh.Title || old.Text != fresh.Text;
+            if (old != null)
+            {
+                old.UpdateFrom(fresh);
+                old.Icon = fresh.Icon ?? old.Icon;
+                int idx = Items.IndexOf(old);
+                if (changed && idx > 0) Items.Move(idx, 0);
+            }
+            else
+            {
+                Items.Insert(0, fresh);
+                while (Items.Count > Math.Max(50, _cfg.HistoryLimit)) Items.RemoveAt(Items.Count - 1);
+            }
+            Raise(nameof(UnreadCount));
+            Regroup();
+            SaveSoon();
+            if (announce && changed) NewNotification?.Invoke(old ?? fresh);
+        }
+
+        /// <summary>With "Read SMS directly" on, one SMS comes two times: as the SMS copy and as the
+        /// Messages app notification. Keep one item: the app notification (it has Reply and Mark Read),
+        /// with the full SMS text when Android hid the text. Returns true when <paramref name="fresh"/> must not be added.</summary>
+        private readonly HashSet<string> _mergedSms = new(); // SMS copies already merged; the phone resends them on sync
+        /// <summary>True when this SMS copy was joined into its Messages app item (not removed by the user).</summary>
+        public bool WasMerged(string key) => key != null && _mergedSms.Contains(key);
+        private bool MergeSms(NotificationItem fresh, ref bool announce)
+        {
+            if (fresh.IsSmsCopy)
+            {
+                if (_mergedSms.Contains(fresh.Key)) return true;
+                var app = Items.FirstOrDefault(i => i.IsFromSmsApp && SameSms(i, fresh));
+                if (app == null) return false;
+                _mergedSms.Add(fresh.Key);
+                Hide(fresh);
+                if (app.LooksHidden)
+                {
+                    app.SmsText = fresh.Text;
+                    app.Text = fresh.Text;   // also finds the OTP
+                    SaveSoon();
+                    if (announce) NewNotification?.Invoke(app); // the popup now shows the code
+                }
+                return true;
+            }
+            if (fresh.IsFromSmsApp)
+            {
+                var sms = Items.FirstOrDefault(i => i.IsSmsCopy && SameSms(fresh, i));
+                if (sms == null) return false;
+                if (fresh.LooksHidden) { fresh.SmsText = sms.Text; fresh.Text = sms.Text; }
+                fresh.Read = sms.Read;
+                _mergedSms.Add(sms.Key);
+                Hide(sms);
+                Items.Remove(sms);
+                announce = false; // the SMS copy already showed a popup
+            }
+            return false;
+        }
+
+        /// <summary>Same message: close in time, and the app text holds the SMS text (or Android hid the app text).</summary>
+        private static bool SameSms(NotificationItem app, NotificationItem sms)
+        {
+            if (Math.Abs(app.When - sms.When) > 180_000) return false;
+            if (app.LooksHidden) return true;
+            static string Norm(string x) => System.Text.RegularExpressions.Regex.Replace(x ?? "", @"\s+", " ").Trim();
+            var body = Norm(sms.Text);
+            return body.Length > 0 && Norm(app.Text).Contains(body, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void MergeList(JsonArray arr)
+        {
+            var seen = new HashSet<string>();
+            if (arr != null)
+            {
+                var fresh = arr.OfType<JsonObject>().Select(NotificationItem.FromJson).Where(f => !string.IsNullOrEmpty(f.Key))
+                               .OrderBy(f => f.When).ToList();
+                foreach (var f in fresh)
+                {
+                    seen.Add(f.Key);
+                    var old = Items.FirstOrDefault(i => i.Key == f.Key);
+                    if (old != null && old.Title == f.Title && old.Text == f.Text) { old.Gone = false; continue; }
+                    Upsert(f, false);
+                }
+            }
+            // forget hidden items the phone no longer has
+            if (arr != null && _hidden.Keys.Any(k => !seen.Contains(k)))
+            {
+                foreach (var k in _hidden.Keys.Where(k => !seen.Contains(k)).ToList()) _hidden.Remove(k);
+                SaveSoon();
+            }
+            foreach (var it in Items.ToList())
+                if (!seen.Contains(it.Key) && !it.Gone)
+                {
+                    if (_cfg.RemoveWhenGoneOnPhone) Items.Remove(it); else it.Gone = true;
+                }
+            // keep newest first
+            var sorted = Items.OrderByDescending(i => i.When).ToList();
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                int cur = Items.IndexOf(sorted[i]);
+                if (cur != i) Items.Move(cur, i);
+            }
+            SaveSoon();
+        }
+
+        // ---------------- commands from the UI ----------------
+
+        public async void Sync()
+        {
+            if (!await Link.SendAsync(new JsonObject { ["t"] = "sync" }))
+            {
+                Toast?.Invoke("Not connected. Trying to connect again…");
+                if (Link.State == LinkState.Disconnected) Restart();
+            }
+        }
+
+        public async Task<bool> RunAction(NotificationItem n, NotifAction a, string text = null)
+        {
+            var m = new JsonObject { ["t"] = "action", ["key"] = n.Key, ["i"] = a.Index };
+            if (text != null) m["text"] = text;
+            n.Status = "Sending…";
+            bool ok = await Link.SendAsync(m);
+            if (!ok) n.Status = "⚠ Not connected";
+            return ok;
+        }
+
+        public async Task<bool> Reply(NotificationItem n, string text)
+        {
+            var a = n.ReplyAction;
+            if (a == null || string.IsNullOrWhiteSpace(text)) return false;
+            var ok = await RunAction(n, a, text.Trim());
+            if (ok) { n.ReplyOpen = false; n.ReplyText = ""; n.Read = true; SaveSoon(); }
+            return ok;
+        }
+
+        public void Dismiss(NotificationItem n, bool alsoOnPhone)
+        {
+            foreach (var m in n.Members.ToList()) DismissOne(m, alsoOnPhone);   // a group goes away as a whole
+            DismissOne(n, alsoOnPhone);
+            SaveSoon();
+        }
+
+        private void DismissOne(NotificationItem n, bool alsoOnPhone)
+        {
+            Items.Remove(n);
+            if (!n.Gone) Hide(n);
+            if (alsoOnPhone && !n.Gone) _ = Link.SendAsync(new JsonObject { ["t"] = "dismiss", ["key"] = n.Key });
+            SaveSoon();
+        }
+
+        public void ClearAll()
+        {
+            var list = Items.ToList();
+            Items.Clear();
+            foreach (var n in list.Where(x => !x.Gone)) Hide(n);
+            if (_cfg.ClearAlsoOnPhone)
+                foreach (var n in list.Where(x => !x.Gone))
+                    _ = Link.SendAsync(new JsonObject { ["t"] = "dismiss", ["key"] = n.Key });
+            SaveSoon();
+        }
+
+        public void MarkRead(NotificationItem n, bool read = true)
+        {
+            n.Read = read;
+            foreach (var m in n.Members) m.Read = read;
+            Raise(nameof(UnreadCount));
+            SaveSoon();
+        }
+
+        /// <summary>Marks all read here. Also presses the app's own "Mark as read" button on the phone
+        /// (WhatsApp and others), so the chat is read in the phone app too.</summary>
+        public void MarkAllRead()
+        {
+            foreach (var n in Items.ToList())
+            {
+                n.Read = true;
+                var a = n.MarkReadAction;
+                if (a != null && !n.Gone)
+                    _ = Link.SendAsync(new JsonObject { ["t"] = "action", ["key"] = n.Key, ["i"] = a.Index });
+            }
+            Raise(nameof(UnreadCount));
+            SaveSoon();
+        }
+
+        public void ForgetPhone()
+        {
+            _cfg.PhoneId = "";
+            _cfg.PhoneName = "";
+            _cfg.PhoneHost = "";
+            _cfg.KnownHosts = new();
+            _cfg.Save();
+            Info.Model = "";
+            Restart(true);
+        }
+
+        // ---------------- icons ----------------
+
+        private ImageSource IconFor(string pkg)
+        {
+            if (string.IsNullOrEmpty(pkg)) return null;
+            if (_icons.TryGetValue(pkg, out var img)) return img;
+            var f = Path.Combine(IconDir, Safe(pkg) + ".png");
+            img = File.Exists(f) ? LoadPng(File.ReadAllBytes(f)) : null;
+            if (img != null) _icons[pkg] = img;
+            return img;
+        }
+
+        private void SaveIcon(string pkg, string b64)
+        {
+            if (string.IsNullOrEmpty(pkg) || string.IsNullOrEmpty(b64)) return;
+            try
+            {
+                var bytes = Convert.FromBase64String(b64);
+                var img = LoadPng(bytes);
+                if (img == null) return;
+                _icons[pkg] = img;
+                Directory.CreateDirectory(IconDir);
+                File.WriteAllBytes(Path.Combine(IconDir, Safe(pkg) + ".png"), bytes);
+                foreach (var n in Items.Where(i => i.Pkg == pkg)) n.Icon = img;
+            }
+            catch { }
+        }
+
+        private static string Safe(string pkg) => string.Concat(pkg.Select(c => char.IsLetterOrDigit(c) || c == '.' || c == '_' ? c : '_'));
+
+        private static ImageSource LoadPng(byte[] b)
+        {
+            try
+            {
+                var bi = new BitmapImage();
+                bi.BeginInit();
+                bi.CacheOption = BitmapCacheOption.OnLoad;
+                bi.StreamSource = new MemoryStream(b);
+                bi.EndInit();
+                bi.Freeze();
+                return bi;
+            }
+            catch { return null; }
+        }
+
+        // ---------------- history on disk ----------------
+
+        private void SaveSoon() { _saveTimer.Stop(); _saveTimer.Start(); }
+
+        private void SaveHistoryNow()
+        {
+            _saveTimer.Stop();
+            try
+            {
+                Directory.CreateDirectory(Settings.Dir);
+                var tmp = HistoryFile + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(Items.Where(i => i.Call == null).ToList()));   // calls are not kept
+                File.Move(tmp, HistoryFile, true);
+                File.WriteAllText(HiddenFile + ".tmp", JsonSerializer.Serialize(_hidden));
+                File.Move(HiddenFile + ".tmp", HiddenFile, true);
+            }
+            catch { }
+        }
+
+        private void LoadHistory()
+        {
+            try
+            {
+                if (File.Exists(HiddenFile))
+                    _hidden = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(HiddenFile)) ?? new();
+            }
+            catch { }
+            try
+            {
+                if (!File.Exists(HistoryFile)) return;
+                var list = JsonSerializer.Deserialize<List<NotificationItem>>(File.ReadAllText(HistoryFile));
+                if (list == null) return;
+                foreach (var n in list.OrderByDescending(x => x.When))
+                {
+                    n.Gone = true; // unknown until the next sync
+                    n.Icon = IconFor(n.Pkg);
+                    Items.Add(n);
+                }
+            }
+            catch { }
+        }
+    }
+}

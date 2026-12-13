@@ -1,0 +1,380 @@
+using System;
+using System.ComponentModel;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using PhoneSync.Core;
+
+namespace PhoneSync.UI
+{
+    public partial class MainWindow : Window
+    {
+        private readonly Controller _ctl = App.Ctl;
+        private readonly DispatcherTimer _footerTimer;
+        private bool _placed;
+
+        public MainWindow()
+        {
+            InitializeComponent();
+            CloseButtonOnly.Apply(this);
+            DataContext = _ctl;
+            Icon = AppIcon.Image;
+            Width = Math.Max(MinWidth, App.Cfg.WinWidth);
+            Height = Math.Max(MinHeight, App.Cfg.WinHeight);
+
+            _ctl.PropertyChanged += (_, e) => Refresh();
+            _ctl.Info.PropertyChanged += (_, e) => Refresh();
+            _ctl.Items.CollectionChanged += (_, e) => Refresh();
+            _ctl.Toast += msg => Footer(msg);
+            _ctl.NewNotification += n =>
+            {
+                if (n.IsCall) { if (App.Cfg.CallPopups) ToastWindow.Show(n); }
+                else if (App.Cfg.DesktopPopups) ToastWindow.Show(n);
+            };
+            // refresh after the view has handled the current list change, or it can show a card twice
+            _ctl.Regrouped += () => Dispatcher.BeginInvoke(new Action(() => { _view?.Refresh(); Refresh(); }), DispatcherPriority.Background);
+            _ctl.ClipFromPhone += OnClipFromPhone;
+            // the list shows group heads only, and only what matches the search
+            _view = System.Windows.Data.CollectionViewSource.GetDefaultView(_ctl.Items);
+            _view.Filter = o => o is NotificationItem n && n.GroupHead == null && Matches(n, _search);
+            // clipboard watch for "send PC clipboard to phone" (needs a window handle even while hidden)
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
+            System.Windows.Interop.HwndSource.FromHwnd(hwnd).AddHook(ClipHook);
+            AddClipboardFormatListener(hwnd);
+            _footerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            _footerTimer.Tick += (_, __) => { FooterMsg.Text = ""; _footerTimer.Stop(); };
+
+            // closing or minimising only hides the window; Exit is in the tray menu
+            Closing += (_, e) => { e.Cancel = true; HideToTray(); };
+            StateChanged += (_, __) => { if (WindowState == WindowState.Minimized) HideToTray(); };
+            // clicking anywhere outside the window hides it to the tray (like the Windows clock/volume flyouts)
+            Deactivated += (_, __) =>
+            {
+                _deactivatedAt = Environment.TickCount64;
+                if (IsVisible) { HideToTray(); _autoHiddenAt = _deactivatedAt; }
+            };
+            SizeChanged += (_, __) => SaveBounds();
+            LocationChanged += (_, __) => SaveBounds();
+            Refresh();
+        }
+
+        private ICollectionView _view;
+        private string _search = "";
+
+        private static bool Matches(NotificationItem n, string q)
+        {
+            if (string.IsNullOrEmpty(q)) return true;
+            bool Has(string s) => s != null && s.Contains(q, StringComparison.OrdinalIgnoreCase);
+            return Has(n.App) || Has(n.Title) || Has(n.Text) || n.Members.Any(m => Has(m.Text));
+        }
+
+        private void Search_Changed(object s, TextChangedEventArgs e)
+        {
+            _search = SearchBox.Text.Trim();
+            SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            SearchClear.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            _view?.Refresh();
+            Refresh();
+        }
+
+        private void SearchClear_Click(object s, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
+
+        // ---------------- clipboard ----------------
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AddClipboardFormatListener(IntPtr h);
+        private const int WM_CLIPBOARDUPDATE = 0x031D;
+        private string _lastClip;   // text that came from the phone: do not send it back
+
+        private IntPtr ClipHook(IntPtr hwnd, int msg, IntPtr wp, IntPtr lp, ref bool handled)
+        {
+            if (msg == WM_CLIPBOARDUPDATE && App.Cfg.ClipboardToPhone && _ctl.IsConnected && _ctl.Info.CanClip)
+                Dispatcher.BeginInvoke(new Action(async () =>
+                {
+                    var t = ReadClipText();
+                    if (t != null && t != _lastClip) { _lastClip = t; await _ctl.SendClipboardAsync(t); }
+                }), DispatcherPriority.Background);
+            return IntPtr.Zero;
+        }
+
+        /// <summary>Clipboard text, or null. Skips what password managers mark as private.</summary>
+        private static string ReadClipText()
+        {
+            try
+            {
+                if (Clipboard.ContainsData("ExcludeClipboardContentFromMonitorProcessing")) return null;
+                if (!Clipboard.ContainsText()) return null;
+                var t = Clipboard.GetText();
+                return string.IsNullOrEmpty(t) ? null : t;
+            }
+            catch { return null; }
+        }
+
+        private void OnClipFromPhone(string text)
+        {
+            _lastClip = text;
+            ClipboardUtil.Set(text);
+            Footer("Copied from phone");
+            App.TrayIcon?.Balloon("Copied from phone", text.Length > 80 ? text.Substring(0, 80) + "…" : text);
+        }
+
+        private async void SendClip_Click(object s, RoutedEventArgs e)
+        {
+            var t = ReadClipText();
+            if (t == null) { Footer("The clipboard has no text."); return; }
+            _lastClip = t;
+            Footer(await _ctl.SendClipboardAsync(t) ? "Clipboard sent to phone" : "Not connected");
+        }
+
+        // ---------------- find my phone ----------------
+
+        private bool _ringing;
+        private DispatcherTimer _ringTimer;
+
+        private async void Ring_Click(object s, RoutedEventArgs e)
+        {
+            bool on = !_ringing;
+            if (!await _ctl.RingAsync(on)) { Footer("Not connected"); return; }
+            SetRinging(on);
+            Footer(on ? "Phone is ringing. Click again to stop." : "Ringing stopped");
+        }
+
+        private void SetRinging(bool on)
+        {
+            _ringing = on;
+            RingBtn.Content = on ? "\uE74F" : "\uEA8F";   // mute speaker while ringing, bell otherwise
+            RingBtn.ToolTip = on ? "Stop ringing" : "Find my phone: make it ring";
+            _ringTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(60), DispatcherPriority.Normal, (_, __) => { _ringTimer.Stop(); SetRinging(false); }, Dispatcher);
+            _ringTimer.Stop();
+            if (on) _ringTimer.Start();   // the phone stops by itself after 60 s
+        }
+
+        private void Resume_Click(object s, RoutedEventArgs e) => _ctl.SetPaused(false);
+
+        private void Refresh()
+        {
+            Dot.Fill = (Brush)FindResource(_ctl.State switch
+            {
+                LinkState.Connected => "Good",
+                LinkState.Connecting or LinkState.Pairing => "Warn",
+                _ => "Bad",
+            });
+            bool none = _view == null ? _ctl.Items.Count == 0 : _view.IsEmpty;
+            EmptyText.Text = _ctl.Items.Count > 0 && none ? "No matches." : "No notifications yet.";
+            EmptyText.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+            InfoRow.Visibility = _ctl.IsConnected ? Visibility.Visible : Visibility.Collapsed;
+            string warn = null;
+            if (_ctl.IsConnected && !_ctl.Info.ListenerOn)
+                warn = "Notification access is OFF on the phone. Open PhoneSync on the phone and tap \"Allow notification access\".";
+            WarnText.Text = warn ?? "";
+            WarnBox.Visibility = warn == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void Footer(string msg)
+        {
+            FooterMsg.Text = msg;
+            _footerTimer.Stop();
+            _footerTimer.Start();
+        }
+
+        // ---------------- show / hide ----------------
+
+        private long _deactivatedAt, _autoHiddenAt;
+
+        /// <summary>Tray left-click: hide if the window was in front, else show it.
+        /// Clicking the tray takes focus first, so "was active a moment ago" counts as active.</summary>
+        public void Toggle()
+        {
+            // the tray click itself takes focus away, which already hid the window: keep it hidden
+            if (!IsVisible && Environment.TickCount64 - _autoHiddenAt < 400) return;
+            bool wasActive = IsActive || Environment.TickCount64 - _deactivatedAt < 400;
+            if (IsVisible && WindowState != WindowState.Minimized && wasActive) HideToTray();
+            else ShowNearTray();
+        }
+
+        public void ShowNearTray()
+        {
+            if (!_placed) Place();
+            Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            Topmost = true; Topmost = false; // bring to front
+        }
+
+        private void HideToTray()
+        {
+            SaveBounds();
+            Hide();
+        }
+
+        private void Place()
+        {
+            _placed = true;
+            var wa = SystemParameters.WorkArea;
+            double l = App.Cfg.WinLeft ?? double.NaN, t = App.Cfg.WinTop ?? double.NaN;
+            bool valid = !double.IsNaN(l) && !double.IsNaN(t) &&
+                         l >= SystemParameters.VirtualScreenLeft - 50 && t >= SystemParameters.VirtualScreenTop - 50 &&
+                         l + 100 <= SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth &&
+                         t + 100 <= SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight;
+            if (valid) { Left = l; Top = t; }
+            else
+            {
+                Height = Math.Min(Height, wa.Height - 24);
+                Left = wa.Right - Width - 12;
+                Top = wa.Bottom - Height - 12;
+            }
+        }
+
+        private void SaveBounds()
+        {
+            if (!IsLoaded || WindowState != WindowState.Normal || !IsVisible) return;
+            App.Cfg.WinWidth = ActualWidth;
+            App.Cfg.WinHeight = ActualHeight;
+            App.Cfg.WinLeft = Left;
+            App.Cfg.WinTop = Top;
+            SaveLater();
+        }
+
+        private DispatcherTimer _saveT;
+        private void SaveLater()
+        {
+            _saveT ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, __) => { _saveT.Stop(); App.Cfg.Save(); }, Dispatcher);
+            _saveT.Stop();
+            _saveT.Start();
+        }
+
+        // ---------------- toolbar ----------------
+
+        private void Sync_Click(object s, RoutedEventArgs e) { _ctl.Sync(); Footer("Syncing…"); }
+        private void Settings_Click(object s, RoutedEventArgs e) => SettingsWindow.Open();
+        private void MarkAllRead_Click(object s, RoutedEventArgs e) => _ctl.MarkAllRead();
+
+        private void ClearAll_Click(object s, RoutedEventArgs e) => _ctl.ClearAll();
+
+        // ---------------- card actions ----------------
+
+        private static NotificationItem ItemOf(object sender) => (sender as FrameworkElement)?.DataContext as NotificationItem;
+
+        private void Card_Click(object s, MouseButtonEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n != null && !n.Read) _ctl.MarkRead(n);
+        }
+
+        private void MarkUnread_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n != null) _ctl.MarkRead(n, false);
+        }
+
+        private void CopyOtp_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n?.Otp == null) return;
+            ClipboardUtil.Set(n.Otp);
+            _ctl.MarkRead(n);
+            Footer($"Copied {n.Otp}");
+            e.Handled = true;
+        }
+
+        private void CopyText_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n == null) return;
+            var txt = string.IsNullOrWhiteSpace(n.Title) ? n.Text : n.Title + "\n" + n.Text;
+            ClipboardUtil.Set(txt);
+            Footer("Text copied");
+        }
+
+        private void Dismiss_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n != null) _ctl.Dismiss(n, false);
+        }
+
+        private void DismissBoth_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n != null) _ctl.Dismiss(n, true);
+        }
+
+        private void ToggleReply_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n == null) return;
+            n.ReplyOpen = !n.ReplyOpen;
+            _ctl.MarkRead(n);
+        }
+
+        private async void SendReply_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n != null) await _ctl.Reply(n, n.ReplyText);
+        }
+
+        private async void ReplyBox_KeyDown(object s, KeyEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n == null) return;
+            if (e.Key == Key.Enter) { e.Handled = true; await _ctl.Reply(n, n.ReplyText); }
+            else if (e.Key == Key.Escape) { e.Handled = true; n.ReplyOpen = false; }
+        }
+
+        private void ReplyBox_Visible(object s, DependencyPropertyChangedEventArgs e)
+        {
+            if (s is TextBox tb && tb.IsVisible) tb.Dispatcher.BeginInvoke(new Action(() => { tb.Focus(); tb.CaretIndex = tb.Text.Length; }), DispatcherPriority.Input);
+        }
+
+        private void Earlier_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n != null) n.ShowEarlier = !n.ShowEarlier;
+        }
+
+        private void OpenLink_Click(object s, RoutedEventArgs e)
+        {
+            var u = ItemOf(s)?.Link;   // already checked: http or https only
+            if (u == null) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); }
+            catch { Footer("Could not open the link"); }
+        }
+
+        private void MuteQuiet_Click(object s, RoutedEventArgs e) => Mute(s, false);
+        private void MuteHide_Click(object s, RoutedEventArgs e) => Mute(s, true);
+
+        private void Mute(object s, bool hideAll)
+        {
+            var n = ItemOf(s);
+            if (n == null) return;
+            _ctl.Mute(n.Pkg, n.App, hideAll);
+            Footer(hideAll ? $"{n.App}: hidden. Undo in Settings." : $"{n.App}: no popups. Undo in Settings.");
+        }
+
+        private async void MarkReadPhone_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            var a = n?.MarkReadAction;
+            if (a == null) return;
+            _ctl.MarkRead(n);
+            await _ctl.RunAction(n, a);
+        }
+
+        private async void Action_Click(object s, RoutedEventArgs e)
+        {
+            if (s is not Button b || b.DataContext is not NotifAction a) return;
+            // find the owning notification
+            DependencyObject p = b;
+            NotificationItem n = null;
+            while (p != null && n == null)
+            {
+                p = VisualTreeHelper.GetParent(p);
+                if (p is FrameworkElement fe && fe.DataContext is NotificationItem ni) n = ni;
+            }
+            if (n == null) return;
+            await _ctl.RunAction(n, a);
+            _ctl.MarkRead(n);
+        }
+    }
+}

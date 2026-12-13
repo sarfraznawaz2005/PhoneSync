@@ -1,0 +1,29 @@
+# --- secrets: the APK signing key and its password. Back them up, NEVER commit them. ---
+mobile/signing/
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
+password.txt
+.env
+.env.*
+
+# --- build output (dist/ IS committed: it holds the ready-to-use PhoneSync.exe and PhoneSync.apk) ---
+bin/
+obj/
+mobile/build/
+dist/*.pdb
+dist/*.tmp
+
+# --- editor and OS files ---
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
