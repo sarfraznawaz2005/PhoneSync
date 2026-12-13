@@ -212,6 +212,48 @@ namespace PhoneSync.Core
         public Task<bool> SendClipboardAsync(string text) =>
             Link.SendAsync(new JsonObject { ["t"] = "clip", ["text"] = text.Length > 100_000 ? text.Substring(0, 100_000) : text });
 
+        /// <summary>Set the phone's ringer mode: "normal", "vibrate" or "silent". The phone answers with a result and new info.</summary>
+        public Task<bool> SetRingerAsync(string mode) => Link.SendAsync(new JsonObject { ["t"] = "ringer", ["mode"] = mode });
+
+        /// <summary>Sends an APK to the phone, which opens the Android install screen (the user taps Install there).
+        /// Returns null when sent, else a message for the user.</summary>
+        public Task<string> SendApkAsync(string path, Action<int> progress) =>
+            !Info.CanInstallApk && IsConnected ? Task.FromResult("Update the phone app first: this one cannot install apps from the PC.")
+                                               : SendFileCoreAsync(path, "apk", 1L << 30, progress);
+
+        /// <summary>Sends a file to the phone's Downloads folder. Returns null when sent, else a message for the user.</summary>
+        public Task<string> SendFileAsync(string path, Action<int> progress) =>
+            !Info.CanSendFile && IsConnected ? Task.FromResult("Update the phone app first: this one cannot receive files.")
+                                             : SendFileCoreAsync(path, "file", 2L << 30, progress);
+
+        /// <summary>Sends a file in parts (kind + "Start", "Chunk"..., "End") with a SHA-256 check.</summary>
+        private async Task<string> SendFileCoreAsync(string path, string kind, long max, Action<int> progress)
+        {
+            if (!IsConnected) return "Not connected";
+            var fi = new FileInfo(path);
+            if (fi.Length > max || (kind == "apk" && fi.Length == 0)) return $"The file is too large (the limit is {max >> 30} GB).";
+            var id = Guid.NewGuid().ToString("N");
+            if (!await Link.SendAsync(new JsonObject { ["t"] = kind + "Start", ["id"] = id, ["name"] = fi.Name, ["size"] = fi.Length }))
+                return "Not connected";
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, true);
+            var buf = new byte[192 * 1024];   // about 256 KB per message after base64
+            long sent = 0;
+            int n;
+            while ((n = await fs.ReadAsync(buf)) > 0)
+            {
+                sha.TransformBlock(buf, 0, n, null, 0);
+                if (!await Link.SendAsync(new JsonObject { ["t"] = kind + "Chunk", ["id"] = id, ["d"] = Convert.ToBase64String(buf, 0, n) }))
+                    return "The connection was lost while sending.";
+                sent += n;
+                progress?.Invoke(fi.Length == 0 ? 100 : (int)(sent * 100 / fi.Length));
+            }
+            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            if (!await Link.SendAsync(new JsonObject { ["t"] = kind + "End", ["id"] = id, ["sha256"] = Convert.ToHexString(sha.Hash) }))
+                return "The connection was lost while sending.";
+            return null;
+        }
+
         public Task<bool> RingAsync(bool on) => Link.SendAsync(new JsonObject { ["t"] = on ? "ring" : "stopRing" });
 
         private string _groupSig = "";

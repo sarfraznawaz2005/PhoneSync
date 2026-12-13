@@ -52,10 +52,12 @@ namespace PhoneSync.UI
             Closing += (_, e) => { e.Cancel = true; HideToTray(); };
             StateChanged += (_, __) => { if (WindowState == WindowState.Minimized) HideToTray(); };
             // clicking anywhere outside the window hides it to the tray (like the Windows clock/volume flyouts)
+            // While a mouse button is still down (for example dragging an APK from Explorer), wait:
+            // the window must stay open so the file can be dropped on it. Hide when the button is released.
             Deactivated += (_, __) =>
             {
                 _deactivatedAt = Environment.TickCount64;
-                if (IsVisible) { HideToTray(); _autoHiddenAt = _deactivatedAt; }
+                if (IsVisible) WaitThenAutoHide();
             };
             SizeChanged += (_, __) => SaveBounds();
             LocationChanged += (_, __) => SaveBounds();
@@ -147,6 +149,9 @@ namespace PhoneSync.UI
             EmptyText.Text = _history ? "No history yet." : "No notifications yet.";
             EmptyText.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
             InfoRow.Visibility = _ctl.IsConnected ? Visibility.Visible : Visibility.Collapsed;
+            var rm = RingerModes.FirstOrDefault(m => m.Mode == _ctl.Info.Ringer);
+            RingerBtn.Content = rm.Glyph ?? RingerModes[0].Glyph;
+            RingerBtn.ToolTip = rm.Label == null ? "Phone ringer mode" : $"Phone ringer: {rm.Label}";
             StatusRow.Visibility = _ctl.IsConnected ? Visibility.Collapsed : Visibility.Visible;   // when connected, the link type shows on the first line
             string warn = null;
             if (_ctl.IsConnected && !_ctl.Info.ListenerOn)
@@ -206,6 +211,72 @@ namespace PhoneSync.UI
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
             Topmost = true; Topmost = false; // bring to front
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+        private static bool MouseButtonDown => (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0;
+        private DispatcherTimer _hideWait;
+        private bool _keepOpen;   // a file was just dropped: stay open
+
+        private void WaitThenAutoHide()
+        {
+            _keepOpen = false;
+            _hideWait ??= new DispatcherTimer(TimeSpan.FromMilliseconds(60), DispatcherPriority.Input, (_, __) => HideWaitTick(), Dispatcher);
+            _hideWait.Stop();
+            if (!MouseButtonDown) { HideWaitTick(); return; }
+            _hideWait.Start();
+        }
+
+        private void HideWaitTick()
+        {
+            if (IsActive || !IsVisible || _keepOpen) { _hideWait?.Stop(); return; }
+            if (MouseButtonDown) return;   // still dragging or clicking: check again soon
+            _hideWait?.Stop();
+            HideToTray();
+            _autoHiddenAt = Environment.TickCount64;
+        }
+
+        // ---------------- drop files on the window: install an APK, or send files to the phone ----------------
+
+        private bool _sending;
+
+        /// <summary>Dropped files that exist (no folders).</summary>
+        private static string[] DroppedFiles(DragEventArgs e) =>
+            e.Data.GetData(DataFormats.FileDrop) is string[] f ? f.Where(System.IO.File.Exists).ToArray() : Array.Empty<string>();
+
+        private void Window_DragOver(object s, DragEventArgs e)
+        {
+            e.Effects = DroppedFiles(e).Length > 0 && !_sending ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        /// <summary>Drop on the window: one .apk is installed on the phone; other files go to the phone's Downloads folder.</summary>
+        private async void Window_Drop(object s, DragEventArgs e)
+        {
+            e.Handled = true;
+            var files = DroppedFiles(e);
+            if (files.Length == 0) { Footer("Drop files (not folders) to send them to the phone."); return; }
+            if (_sending) { Footer("Still sending. Please wait."); return; }
+            _keepOpen = true;
+            Activate();
+            _sending = true;
+            try
+            {
+                bool install = files.Length == 1 && files[0].EndsWith(".apk", StringComparison.OrdinalIgnoreCase);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    var name = System.IO.Path.GetFileName(files[i]);
+                    var count = files.Length > 1 ? $" ({i + 1} of {files.Length})" : "";
+                    int last = -1;
+                    void Progress(int p) { if (p != last && p % 5 == 0) { last = p; Footer($"Sending {name}{count}… {p}%"); } }
+                    Footer($"Sending {name}{count}…");
+                    var err = install ? await _ctl.SendApkAsync(files[i], Progress) : await _ctl.SendFileAsync(files[i], Progress);
+                    if (err != null) { Footer($"{name}: {err}"); return; }
+                    Footer(install ? $"{name} sent. Tap Install on the phone." : $"{name} sent{count}.");
+                }
+            }
+            catch (Exception ex) { Footer("Could not send the file: " + ex.Message); }
+            finally { _sending = false; }
         }
 
         private void HideToTray()
@@ -357,6 +428,37 @@ namespace PhoneSync.UI
             if (n == null) return;
             _ctl.Ignore(n);
             Footer("Ignored from now on. Undo in Settings.");
+        }
+
+        // ---------------- phone ringer mode ----------------
+
+        private static readonly (string Mode, string Label, string Glyph)[] RingerModes =
+        {
+            ("normal", "Ring", "\uE995"),      // speaker with sound
+            ("vibrate", "Vibrate", "\uE877"),
+            ("silent", "Silent", "\uE74F"),    // speaker muted
+        };
+
+        /// <summary>Ringer button: a menu with Ring / Vibrate / Silent; the current mode is checked.</summary>
+        private void Ringer_Click(object s, RoutedEventArgs e)
+        {
+            var menu = new ContextMenu { PlacementTarget = RingerBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var m in RingerModes)
+            {
+                var item = new MenuItem
+                {
+                    Header = m.Label,
+                    IsChecked = m.Mode == _ctl.Info.Ringer,
+                    Icon = new TextBlock { Text = m.Glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
+                };
+                var mode = m.Mode;
+                item.Click += async (_, __) =>
+                {
+                    if (!await _ctl.SetRingerAsync(mode)) Footer("Not connected");
+                };
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
         }
 
         // ---------------- history view ----------------

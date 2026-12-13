@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.app.NotificationManager;
+import android.media.AudioManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
@@ -69,9 +71,11 @@ final class Hub {
             // every local address of the phone (Wi-Fi, hotspot...), so the PC can try each one
             o.put("ips", new org.json.JSONArray(SyncService.localIps()));
             // features this phone app supports; the PC shows their buttons only when listed
-            o.put("caps", new org.json.JSONArray().put("ring").put("clip").put("call"));
+            o.put("caps", new org.json.JSONArray().put("ring").put("clip").put("call").put("ringer").put("apk").put("file"));
             Context c = app;
             if (c != null) {
+                String rm = ringerName(c);
+                if (rm != null) o.put("ringer", rm);
                 Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
                 if (b != null) {
                     int lvl = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
@@ -88,6 +92,49 @@ final class Hub {
         } catch (Exception ignored) {
         }
         return o;
+    }
+
+    /** Current ringer mode as "normal", "vibrate" or "silent". Null when it cannot be read. */
+    static String ringerName(Context c) {
+        try {
+            AudioManager am = c.getSystemService(AudioManager.class);
+            if (am == null) return null;
+            switch (am.getRingerMode()) {
+                case AudioManager.RINGER_MODE_SILENT: return "silent";
+                case AudioManager.RINGER_MODE_VIBRATE: return "vibrate";
+                default: return "normal";
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Sets the ringer mode ("normal", "vibrate", "silent"). Returns null when done, else a message for the user.
+     *  Going to or from Silent needs Do Not Disturb access (apps with notification access have it). */
+    static String setRinger(Context c, String mode) {
+        int want;
+        if ("silent".equals(mode)) want = AudioManager.RINGER_MODE_SILENT;
+        else if ("vibrate".equals(mode)) want = AudioManager.RINGER_MODE_VIBRATE;
+        else if ("normal".equals(mode)) want = AudioManager.RINGER_MODE_NORMAL;
+        else return "Unknown ringer mode.";
+        final String noAccess = "Allow Do Not Disturb access for PhoneSync on the phone (Settings › Notifications › Do Not Disturb access).";
+        try {
+            AudioManager am = c.getSystemService(AudioManager.class);
+            if (am == null) return "Cannot change the ringer on this phone.";
+            boolean touchesSilent = want == AudioManager.RINGER_MODE_SILENT || am.getRingerMode() == AudioManager.RINGER_MODE_SILENT;
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            if (touchesSilent && nm != null && !nm.isNotificationPolicyAccessGranted()) return noAccess;
+            // Android quirk: Vibrate -> Silent asked by an app can turn on Do Not Disturb but keep the real ringer
+            // on Vibrate (the phone still vibrates, yet reports "silent"). Ring -> Silent works, so go through Ring.
+            if (want == AudioManager.RINGER_MODE_SILENT && am.getRingerMode() == AudioManager.RINGER_MODE_VIBRATE)
+                am.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
+            am.setRingerMode(want);
+            return null;
+        } catch (SecurityException e) {
+            return noAccess;
+        } catch (Exception e) {
+            return "Could not change the ringer: " + e.getMessage();
+        }
     }
 
     static JSONObject fullList() {

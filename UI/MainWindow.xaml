@@ -4,7 +4,8 @@
         Title="PhoneSync" Width="420" Height="620" MinWidth="320" MinHeight="300"
         ShowInTaskbar="False" WindowStartupLocation="Manual"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Fg}"
-        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" KeyDown="Window_KeyDown">
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" KeyDown="Window_KeyDown"
+        AllowDrop="True" PreviewDragEnter="Window_DragOver" PreviewDragOver="Window_DragOver" PreviewDrop="Window_Drop">
 
     <!-- no title bar: the content fills the whole window. Edges still resize; Windows keeps the shadow and round corners. -->
     <WindowChrome.WindowChrome>
@@ -57,6 +58,9 @@
                     <!-- icons: Segoe Fluent Icons / MDL2 (same size and style for all) -->
                     <Button Style="{StaticResource FlatButton}" ToolTip="Sync: read all notifications again" Click="Sync_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE72C;" />
                     <Button x:Name="HistoryBtn" Style="{StaticResource FlatButton}" ToolTip="History: the last 500 notifications" Click="History_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE81C;" />
+                    <!-- phone ringer mode: click for a menu; the icon shows the current mode -->
+                    <Button x:Name="RingerBtn" Style="{StaticResource FlatButton}" ToolTip="Phone ringer mode" Click="Ringer_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE995;"
+                            Visibility="{Binding Info.CanRinger, Converter={StaticResource BoolVis}}" />
                     <Button x:Name="RingBtn" Style="{StaticResource FlatButton}" ToolTip="Find my phone: make it ring" Click="Ring_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xEA8F;"
                             Visibility="{Binding Info.CanRing, Converter={StaticResource BoolVis}}" />
                     <Button Style="{StaticResource FlatButton}" ToolTip="Send this PC's clipboard to the phone" Click="SendClip_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE77F;"

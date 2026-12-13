@@ -87,6 +87,7 @@ public class SyncService extends Service {
         thread(this::btLoop, "ps-bt");
         thread(this::watchdog, "ps-watch");
         registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        registerReceiver(ringer, new IntentFilter(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION));
     }
 
     @Override
@@ -100,6 +101,7 @@ public class SyncService extends Service {
         stop = true;
         running = false;
         try { unregisterReceiver(battery); } catch (Exception ignored) { }
+        try { unregisterReceiver(ringer); } catch (Exception ignored) { }
         try { if (tcp != null) tcp.close(); } catch (Exception ignored) { }
         try { if (udp != null) udp.close(); } catch (Exception ignored) { }
         try { if (bt != null) bt.close(); } catch (Exception ignored) { }
@@ -112,6 +114,14 @@ public class SyncService extends Service {
         t.setDaemon(true);
         t.start();
     }
+
+    /** The ringer mode changed (on the phone or from the PC): tell the PC, so its button shows it. */
+    private final BroadcastReceiver ringer = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            thread(() -> Hub.broadcast(Hub.info()), "ps-info");
+        }
+    };
 
     private final BroadcastReceiver battery = new BroadcastReceiver() {
         @Override

@@ -20,6 +20,8 @@ final class Session implements Runnable {
     volatile boolean paired;
     volatile long lastRecv = System.currentTimeMillis();
     private final Set<String> sentIcons = new HashSet<>();
+    private ApkInstall.Job apk;   // app install from the PC in progress
+    private FileReceive.Job file; // file from the PC in progress
 
     // pairing state
     private byte[] commit, nPhone;
@@ -58,6 +60,12 @@ final class Session implements Runnable {
 
     void close() {
         Hub.sessions.remove(this);
+        ApkInstall.Job j = apk;
+        apk = null;
+        ApkInstall.abort(j);   // connection lost in the middle of a transfer
+        FileReceive.Job f = file;
+        file = null;
+        FileReceive.abort(ctx, f);
         if (Hub.pendingPair == this) {
             Hub.pendingPair = null;
             SyncService.pairNotice(ctx, null);
@@ -147,6 +155,70 @@ final class Session implements Runnable {
             case "stopRing":
                 Ringer.stop(ctx);
                 break;
+            // app install from the PC: apkStart, apkChunk..., apkEnd (checked with SHA-256)
+            case "apkStart":
+                ApkInstall.abort(apk);
+                apk = null;
+                try {
+                    apk = ApkInstall.start(ctx, m.getString("id"), m.optString("name"), m.getLong("size"));
+                } catch (Exception e) {
+                    ch.send(new JSONObject().put("t", "result").put("ok", false).put("msg", "Could not start the install: " + e.getMessage()));
+                }
+                break;
+            case "apkChunk":
+                if (apk == null || !apk.id.equals(m.optString("id"))) break;
+                try {
+                    ApkInstall.chunk(apk, Crypto.unb64(m.getString("d")));
+                } catch (Exception e) {
+                    ApkInstall.abort(apk);
+                    apk = null;
+                    ch.send(new JSONObject().put("t", "result").put("ok", false).put("msg", "Could not save the app file: " + e.getMessage()));
+                }
+                break;
+            case "apkEnd": {
+                if (apk == null || !apk.id.equals(m.optString("id"))) break;
+                String err = ApkInstall.finish(ctx, apk, m.optString("sha256"));
+                apk = null;
+                if (err != null) ch.send(new JSONObject().put("t", "result").put("ok", false).put("msg", err));
+                break;
+            }
+            // file from the PC, saved in Downloads: fileStart, fileChunk..., fileEnd (checked with SHA-256)
+            case "fileStart":
+                FileReceive.abort(ctx, file);
+                file = null;
+                try {
+                    file = FileReceive.start(ctx, m.getString("id"), m.optString("name"), m.getLong("size"));
+                } catch (Exception e) {
+                    ch.send(new JSONObject().put("t", "result").put("ok", false).put("msg", "Could not save the file: " + e.getMessage()));
+                }
+                break;
+            case "fileChunk":
+                if (file == null || !file.id.equals(m.optString("id"))) break;
+                try {
+                    FileReceive.chunk(file, Crypto.unb64(m.getString("d")));
+                } catch (Exception e) {
+                    FileReceive.abort(ctx, file);
+                    file = null;
+                    ch.send(new JSONObject().put("t", "result").put("ok", false).put("msg", "Could not save the file: " + e.getMessage()));
+                }
+                break;
+            case "fileEnd": {
+                if (file == null || !file.id.equals(m.optString("id"))) break;
+                FileReceive.Job done = file;
+                file = null;
+                String err = FileReceive.finish(ctx, done, m.optString("sha256"));
+                ch.send(new JSONObject().put("t", "result").put("ok", err == null)
+                        .put("msg", err != null ? err : "Saved " + done.name + " in " + FileReceive.where(done) + " on the phone."));
+                break;
+            }
+            case "ringer": {
+                String mode = m.optString("mode");
+                String err = Hub.setRinger(ctx, mode);
+                String label = "silent".equals(mode) ? "Silent" : "vibrate".equals(mode) ? "Vibrate" : "Ring";
+                ch.send(new JSONObject().put("t", "result").put("ok", err == null).put("msg", err == null ? "Phone set to " + label : err));
+                ch.send(Hub.info());   // the PC button shows the mode the phone really has now
+                break;
+            }
         }
     }
 

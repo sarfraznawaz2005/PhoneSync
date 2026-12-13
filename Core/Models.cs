@@ -190,13 +190,19 @@ namespace PhoneSync.Core
         private HashSet<string> _caps = new();
         public bool CanRing => _caps.Contains("ring");
         public bool CanClip => _caps.Contains("clip");
+        public bool CanRinger => _caps.Contains("ringer");
+        public bool CanInstallApk => _caps.Contains("apk");
+        public bool CanSendFile => _caps.Contains("file");
+        private string _ringer = "";
+        /// <summary>Phone ringer mode: "normal", "vibrate" or "silent" ("" when not known).</summary>
+        public string Ringer { get => _ringer; set => Set(ref _ringer, value); }
 
         public void Update(JsonObject j)
         {
             if (j["caps"] is JsonArray caps)
             {
                 _caps = caps.Select(x => (string)x).Where(x => x != null).ToHashSet();
-                Raise(nameof(CanRing)); Raise(nameof(CanClip));
+                Raise(nameof(CanRing)); Raise(nameof(CanClip)); Raise(nameof(CanRinger)); Raise(nameof(CanInstallApk)); Raise(nameof(CanSendFile));
             }
             Model = (string)j["model"] ?? Model;
             var a = (string)j["android"];
@@ -204,6 +210,7 @@ namespace PhoneSync.Core
             Battery = (int?)j["battery"] ?? Battery;
             Charging = (bool?)j["charging"] ?? Charging;
             ListenerOn = (bool?)j["listener"] ?? ListenerOn;
+            Ringer = (string)j["ringer"] ?? Ringer;
             StorageFree = (long?)j["storageFree"] ?? StorageFree;
             StorageTotal = (long?)j["storageTotal"] ?? StorageTotal;
         }

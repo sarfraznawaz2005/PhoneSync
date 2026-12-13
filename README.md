@@ -1,6 +1,6 @@
 # PhoneSync
 
-See your Android phone's notifications on your Windows PC. You can reply, copy OTP codes, and see the phone battery.
+See your Android phone's notifications on your Windows PC. You can reply, copy OTP codes, see the phone battery, set the ringer mode, and send files or apps to the phone.
 
 - PC app: `dist\PhoneSync.exe` (tray app, .NET 8 WPF)
 - Phone app: `dist\PhoneSync.apk` (Android 8+, plain Java, no libraries)
@@ -32,6 +32,7 @@ Needs: Android SDK (`ANDROID_HOME`), JDK 17+ (`JAVA_HOME`), and .NET 8 SDK. Grad
    If Android says **Restricted setting**: go to Settings › Apps › PhoneSync, tap ⋮ (top right), tap **Allow restricted settings**, then try again.
 3. Tap **Let PhoneSync run in background**.
 4. Optional: tap **Allow Bluetooth**. Turn on **Read SMS directly** if SMS text shows as hidden on the PC.
+5. The first time you install an app from the PC, Android asks you to allow **Install unknown apps** for PhoneSync. Allow it.
 
 ## Connect
 
@@ -61,24 +62,63 @@ Both the PC and the phone must have Bluetooth on, and the phone must be paired i
 
 ## Using it
 
-- Left-click the tray icon to open the list. Click it again, or click anywhere outside the window, to hide it. The window has no taskbar button.
-- Right-click the tray icon for **Pause** and **Exit**. Use ⟳ (sync) and ⚙ (settings) in the window.
-- The badge on the tray icon shows the link: green = connected, orange = connecting or pairing, red = not connected, grey = paused. It shows the unread count (up to "9+").
+### Window and tray
+
+- Left-click the tray icon to open the list. Click it again, press **Esc**, or click anywhere outside the window to hide it. The window has no taskbar button and no title bar.
+- Drag the header (phone name area) to move the window. Drag an edge to resize it. Its size and position are saved.
+- Right-click the tray icon for **Pause** and **Exit**.
+- **Tray icon colour** (no badge): red = 1 or more unread notifications, green = connected, orange = connecting or not connected, grey = paused. The tooltip shows the unread count.
+- **Header:** first line = phone name and the link type (**Wi-Fi**, **Bluetooth** or **USB**). Second line = battery and Android version, with the buttons on the right. When the phone is not connected, the second line shows the connection status instead.
 - **Pause** (tray menu): new notifications are not shown or saved until you click **Resume**. Notifications that came during the pause stay hidden after Resume (until the app changes them).
-- **Search** box: filters the list by app name or text.
+- Short status messages ("Syncing…", "Clipboard sent"…) show in a dark box at the bottom of the list and fade away after 5 seconds.
+
+### Header buttons
+
+| Button | What it does |
+|---|---|
+| ⟳ Sync | Reads all notifications from the phone again. |
+| 🕘 History | Shows the last 500 notifications received, newest first, also those you cleared. Click again to go back. History is read-only (right-click › Copy text). |
+| 🔊 Ringer | Menu: **Ring**, **Vibrate**, **Silent**. The icon shows the phone's current mode, also when you change it on the phone. |
+| 🔔 Find my phone | The phone rings loudly for up to 60 seconds, even on silent. Stop it with 🔕 on the PC, the **Stop** button on the phone, or by opening PhoneSync on the phone. |
+| 📋 Clipboard | Sends the PC clipboard to the phone. |
+| ⚙ Settings | Opens Settings. |
+
+### Notifications
+
 - **Group by chat:** when an app posts a new notification for each message, messages with the same app and title fold into one card. Click **▸ N earlier** to see the older ones. ✕ removes the whole group.
+- Each notification can show: **✓ Mark Read** (always first, when the app offers it), **Copy &lt;code&gt;** (OTP), **Reply**, the app's other buttons, **Copy**, and **✕** (remove from the list).
 - **Links:** a notification with a web link shows **🔗 site name**. Click it to open the link in your browser. Only `http` and `https` links get a button.
-- **Mute an app:** right-click a notification › **No popups from this app** or **Hide this app's notifications**. Unmute in Settings › Notifications › Muted apps.
-- **Incoming calls:** a popup with the caller and **Answer** / **Decline** shows while the phone rings (Settings: "Show a popup for incoming calls"). Calls are not kept in the list.
-- **🔔 Find my phone:** the phone rings loudly for up to 60 seconds, even on silent. Stop it with 🔕 on the PC, the **Stop** button on the phone, or by opening PhoneSync on the phone.
-- **📋 Clipboard:** the 📋 button sends the PC clipboard to the phone. Settings › Clipboard can send it automatically (off by default). Phone to PC: select text and use **Share › PhoneSync**, or tap **Send clipboard to PC** in the phone app. Android does not let apps read the clipboard in the background.
-- The window has a Close button only. Close hides it. You can resize it, and its size and position are saved.
-- Each notification can show: **✓ Mark Read** (always first, when the app offers it), **Copy &lt;code&gt;** (OTP), **Reply**, the app's other buttons, **Copy**, and **✕** (remove from the list). Right-click a notification for more options.
-- **Mark all read** marks every item read on the PC. It also presses the app's own "Mark as read" button on the phone (for example in WhatsApp).
-- **Clear all** empties the list at once. It does not ask first. With **Clear also on phone** on, it also clears the notifications on the phone.
+- **Right-click a notification** for: Copy text, Mark as unread, Remove from list, Remove here and on phone, **No popups from this app**, **Hide this app's notifications**, and **Ignore "…" from … in future**.
+- **Ignore in future:** notifications from the same app with the same title (or, with no title, the same text) are never shown again: no list entry, no popup, no history. On a chat card this ignores the whole chat. Incoming calls are never ignored.
+- **Undo mute or ignore:** Settings › Notifications › **Muted apps** (Unmute) or **Ignored notifications** (Remove). Matching notifications still on the phone come back after a sync.
+- Footer buttons:
+  - **✓ Mark All Read**: marks every item read on the PC. It also presses the app's own "Mark as read" button on the phone (for example in WhatsApp).
+  - **🗑 Clear All**: empties the list at once. It does not ask first. With **Clear also on phone** on, it also clears the notifications on the phone.
+  - **🧹 Read & Clear**: does both: Mark All Read, then Clear All.
 - Items you remove on the PC stay removed after a sync or reconnect. They show again only when the app changes them (for example a new message in the same chat).
 - With **Read SMS directly** on, one SMS shows as one item: the Messages notification, with the full SMS text when Android hides it.
+- **Incoming calls:** a popup with the caller and **Answer** / **Decline** shows while the phone rings (Settings: "Show a popup for incoming calls"). Calls are not kept in the list.
 - Desktop popups are off by default. Turn them on in Settings. Click the empty part of a popup to open the window. A popup closes when you handle the same item in the window.
+
+### Send files and apps to the phone
+
+Drag files from Explorer and drop them on the PhoneSync window. Works over Wi-Fi, Bluetooth and USB (no USB debugging needed).
+
+- **One `.apk` file:** it is installed on the phone. The phone shows the Android install screen (or a notification "Install …?"). You always tap **Install** yourself. Limit: 1 GB.
+- **Other files** (or several files at once): they are saved in the phone's **Downloads** folder. The phone shows a notification; tap it to open the file. Limit: 2 GB per file.
+- To save an `.apk` without installing it, drop it together with another file, or zip it.
+- Each file is checked with SHA-256. A damaged file is not installed or kept.
+- Bluetooth is slow: a 50 MB file can take several minutes.
+- Tip: the window stays open while you hold the mouse button down outside it, so you can start dragging in Explorer and drop on the window.
+
+### Clipboard
+
+- Settings › Clipboard can send the PC clipboard automatically (off by default).
+- Phone to PC: select text and use **Share › PhoneSync**, or tap **Send clipboard to PC** in the phone app. Android does not let apps read the clipboard in the background.
+
+### Sample notifications (layout check)
+
+Run `dist\PhoneSync.exe --demo` to add 20 sample notifications. They are not saved and go away on restart or with **Clear All**. Do not use Reply or Mark Read on them: those actions are sent to the phone.
 
 ## Security
 
@@ -89,8 +129,11 @@ Both the PC and the phone must have Bluetooth on, and the phone must be paired i
 - The phone only accepts connections from the local network and USB.
 - The PC identity key is in the Windows user key store, and it cannot be exported.
 - **Notification history, including OTP text, is saved as plain JSON** in `%APPDATA%\PhoneSync\history.json`. Use **Clear all** to delete it.
+- `%APPDATA%\PhoneSync\recent.json` keeps the History (last 500 notifications, also plain JSON, also OTP text). It is not deleted by **Clear all**. Delete the file to clear History.
 - `%APPDATA%\PhoneSync\hidden.json` lists removed items (ID and title only) until they go away on the phone.
-- `%APPDATA%\PhoneSync\settings.json` keeps the phone's recent local addresses, the Bluetooth device ID, and the muted apps.
+- `%APPDATA%\PhoneSync\settings.json` keeps the phone's recent local addresses, the Bluetooth device ID, the muted apps, and the ignore rules.
+- Files and apps from the PC are accepted only from a paired PC, over the encrypted link. The phone app has the `REQUEST_INSTALL_PACKAGES` permission, but Android always asks you to tap **Install**.
+- The phone app has `ACCESS_NOTIFICATION_POLICY` for the ringer: Android counts Silent as a Do Not Disturb change.
 - Automatic clipboard sending is off by default, because copied text can be a password. Copies that password managers mark as private are never sent.
 
 ## Known limits
@@ -100,5 +143,9 @@ Both the PC and the phone must have Bluetooth on, and the phone must be paired i
 - Reply works for apps that offer a reply box in their notification, for example SMS, WhatsApp and Telegram.
 - **Some routers put the PC and the phone in separate address ranges**, even on the same Wi-Fi. Then Wi-Fi cannot work. Example: some fiber routers have a "Secondary Address Pool" only for Windows PCs (Option 60 "MSFT 5.0"). Turn that off in the router, or use Bluetooth or USB.
 - The 🔔 and 📋 buttons and call popups need the phone app from 13 Dec 2026 (version 1.0.261213.1808) or later.
+- The 🔊 ringer button, app install and file sending need the phone app version 1.0.261213.2356 or later. With an older phone app, the ringer button is hidden and a dropped file shows "Update the phone app first".
+- **Silent** needs Do Not Disturb access. Apps with notification access normally have it. If the PC says "Allow Do Not Disturb access", turn it on in phone Settings › Notifications › Do Not Disturb access.
+- Android may turn **Silent** into Do Not Disturb and keep the real ringer as before. PhoneSync goes Vibrate → Ring → Silent to avoid this, but some phones can still differ.
+- On Android 8 and 9, files from the PC go to PhoneSync's own folder (`Android/data/com.phonesync.app/files/Download`) and cannot be opened from the notification.
 - Answer and Decline for calls depend on the phone's dialer app. Not tested on all phones.
 - If the PC and the phone each use their own mobile data, they cannot reach each other over the network. Use Bluetooth or USB.
