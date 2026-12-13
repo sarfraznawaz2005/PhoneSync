@@ -59,8 +59,8 @@ namespace PhoneSync.UI
             if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
         }
 
-        /// <summary>Phone shape with a big status badge in the corner. The badge shows the unread count,
-        /// or two bars when paused. Badge colour: green connected, orange connecting, red not connected, grey paused.</summary>
+        /// <summary>Phone shape, no badge. Its colour shows the state:
+        /// red when there are unread items; else green connected, orange connecting or not connected, grey paused.</summary>
         private static Icon Draw(LinkState st, int unread, bool paused)
         {
             int size = Math.Max(16, WinForms.SystemInformation.SmallIconSize.Width);
@@ -68,43 +68,22 @@ namespace PhoneSync.UI
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
                 float s = size / 16f;
-                // phone body (left part)
-                var body = new RectangleF(1f * s, 0.5f * s, 8f * s, 13.5f * s);
-                using (var path = Rounded(body, 1.8f * s))
-                using (var fill = new SolidBrush(unread > 0 ? Color.FromArgb(37, 99, 235) : Color.FromArgb(100, 116, 139)))
+                var color = unread > 0 ? Color.FromArgb(220, 38, 38)            // red: unread items
+                          : paused ? Color.FromArgb(107, 114, 128)              // grey: paused
+                          : st == LinkState.Connected ? Color.FromArgb(22, 163, 74)   // green: connected
+                          : Color.FromArgb(234, 138, 0);                        // orange: connecting or not connected
+                // phone body, centred, using the full icon height
+                var body = new RectangleF(3f * s, 0.5f * s, 10f * s, 15f * s);
+                using (var path = Rounded(body, 2f * s))
+                using (var fill = new SolidBrush(color))
                     g.FillPath(fill, path);
                 using (var screen = new SolidBrush(Color.White))
-                    g.FillRectangle(screen, 2.4f * s, 2.2f * s, 5.2f * s, 8.6f * s);
-                // status badge (bottom right, big)
-                var color = paused ? Color.FromArgb(107, 114, 128) : st switch
-                {
-                    LinkState.Connected => Color.FromArgb(22, 163, 74),
-                    LinkState.Connecting or LinkState.Pairing => Color.FromArgb(234, 138, 0),
-                    _ => Color.FromArgb(220, 38, 38),
-                };
-                var dot = new RectangleF(5.5f * s, 5.5f * s, 10.5f * s, 10.5f * s);
-                using (var ring = new SolidBrush(Color.White)) g.FillEllipse(ring, dot);
-                dot.Inflate(-1f * s, -1f * s);
-                using (var b = new SolidBrush(color)) g.FillEllipse(b, dot);
-                using var white = new SolidBrush(Color.White);
-                if (paused)
-                {
-                    float w = 1.6f * s, h = 4.4f * s, cy = dot.Y + (dot.Height - h) / 2, cx = dot.X + dot.Width / 2;
-                    g.FillRectangle(white, cx - w - 0.6f * s, cy, w, h);
-                    g.FillRectangle(white, cx + 0.6f * s, cy, w, h);
-                }
-                else if (unread > 0)
-                {
-                    string t = unread > 9 ? "9+" : unread.ToString();
-                    float fs = (t.Length > 1 ? 5.2f : 7f) * s;
-                    using var f = new Font("Segoe UI", fs, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
-                    var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                    var r = dot; r.Offset(0, 0.3f * s);
-                    g.DrawString(t, f, white, r, sf);
-                }
+                    g.FillRectangle(screen, 4.6f * s, 2.4f * s, 6.8f * s, 9.6f * s);
+                // home button
+                using (var btn = new SolidBrush(Color.White))
+                    g.FillEllipse(btn, 7.1f * s, 12.7f * s, 1.8f * s, 1.8f * s);
             }
             return Icon.FromHandle(bmp.GetHicon());
         }
