@@ -21,6 +21,8 @@ namespace PhoneSync.Core
         private readonly DispatcherTimer _saveTimer;
         private static string HistoryFile => Path.Combine(Settings.Dir, "history.json");
         private static string HiddenFile => Path.Combine(Settings.Dir, "hidden.json");
+        private static string LogFile => Path.Combine(Settings.Dir, "recent.json");
+        private const int LogMax = 500;
 
         // Items the user removed on the PC while they are still on the phone: key -> version.
         // A reconnect or sync sends them again; they stay hidden until the app changes them (new message).
@@ -32,6 +34,8 @@ namespace PhoneSync.Core
         public Connection Link { get; }
         public ObservableCollection<NotificationItem> Items { get; } = new();
         public PhoneInfo Info { get; } = new();
+        /// <summary>History: the last 500 notifications received, newest first. Kept after Clear all or ✕.</summary>
+        public ObservableCollection<NotificationItem> Log { get; } = new();
 
         private string _pairCode;
         public string PairCode { get => _pairCode; private set { if (Set(ref _pairCode, value)) Raise(nameof(IsPairing)); } }
@@ -65,6 +69,7 @@ namespace PhoneSync.Core
             Items.CollectionChanged += (_, __) => { Raise(nameof(UnreadCount)); Regroup(); };
             _saveTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, __) => SaveHistoryNow(), _ui);
             LoadHistory();
+            LoadLog();
         }
 
         public void Start(bool pairNew = false) => Link.Start(pairNew);
@@ -183,6 +188,27 @@ namespace PhoneSync.Core
             Sync();   // bring back its notifications that are still on the phone
         }
 
+        public bool IsIgnored(NotificationItem n) => n.Call == null && _cfg.IgnoreRules.Any(r => r.Matches(n.Pkg, n.Title, n.Text));
+
+        /// <summary>Ignore notifications like this one from now on: by app + title, or by app + text when it has no title.</summary>
+        public void Ignore(NotificationItem n)
+        {
+            var r = new IgnoreRule { Pkg = n.Pkg ?? "", App = string.IsNullOrEmpty(n.App) ? n.Pkg : n.App,
+                                     Title = n.HasTitle ? n.Title.Trim() : "", Text = n.HasTitle ? "" : (n.Text ?? "").Trim() };
+            if (!_cfg.IgnoreRules.Any(x => x.Pkg == r.Pkg && x.Title == r.Title && x.Text == r.Text)) _cfg.IgnoreRules.Add(r);
+            _cfg.Save();
+            foreach (var i in Items.Where(IsIgnored).ToList()) Items.Remove(i);
+            foreach (var i in Log.Where(IsIgnored).ToList()) Log.Remove(i);   // also gone from History
+            SaveSoon();
+        }
+
+        public void Unignore(IgnoreRule r)
+        {
+            if (!_cfg.IgnoreRules.Remove(r)) return;
+            _cfg.Save();
+            Sync();   // bring back matching notifications that are still on the phone
+        }
+
         public Task<bool> SendClipboardAsync(string text) =>
             Link.SendAsync(new JsonObject { ["t"] = "clip", ["text"] = text.Length > 100_000 ? text.Substring(0, 100_000) : text });
 
@@ -230,6 +256,12 @@ namespace PhoneSync.Core
                 if (c != null) Items.Remove(c);
                 return;
             }
+            if (IsIgnored(fresh))
+            {
+                var gone = Items.FirstOrDefault(i => i.Key == fresh.Key);
+                if (gone != null) { Items.Remove(gone); SaveSoon(); }
+                return;
+            }
             var mute = _cfg.MutedApps.FirstOrDefault(x => x.Pkg == fresh.Pkg);
             if (mute != null)
             {
@@ -262,6 +294,7 @@ namespace PhoneSync.Core
             }
             Raise(nameof(UnreadCount));
             Regroup();
+            if (changed) AddToLog(old ?? fresh);
             SaveSoon();
             if (announce && changed) NewNotification?.Invoke(old ?? fresh);
         }
@@ -511,6 +544,7 @@ namespace PhoneSync.Core
                 n.Text = text;
                 n.Icon = IconFor(pkg);
                 Items.Add(n);
+                AddToLog(n);
             }
             Add("com.whatsapp", "WhatsApp", 1, "Ayesha", "Are we still meeting at 5?", false, "Reply", "Mark as read");
             Add("com.whatsapp", "WhatsApp", 3, "Ayesha", "I am leaving the office now", false, "Reply", "Mark as read");
@@ -542,6 +576,49 @@ namespace PhoneSync.Core
             Regroup();
         }
 
+        // ---------------- history log (last 500 received) ----------------
+
+        private static NotificationItem Snapshot(NotificationItem n)
+        {
+            var c = new NotificationItem { Key = n.Key, Pkg = n.Pkg, App = n.App, Sub = n.Sub, When = n.When, Src = n.Src, Read = true };
+            c.Title = n.Title;
+            c.Text = n.Text;
+            return c;
+        }
+
+        private void AddToLog(NotificationItem n)
+        {
+            if (n.Call != null) return;   // calls are not kept
+            // a sync after Unmute or Unignore sends old ones again: do not list them twice
+            if (Log.Any(l => l.Key == n.Key && l.Title == n.Title && l.Text == n.Text)) return;
+            var c = Snapshot(n);
+            c.Icon = n.Icon ?? IconFor(n.Pkg);
+            int at = 0;
+            while (at < Log.Count && Log[at].When > c.When) at++;
+            Log.Insert(at, c);
+            while (Log.Count > LogMax) Log.RemoveAt(Log.Count - 1);
+        }
+
+        private void LoadLog()
+        {
+            try
+            {
+                if (File.Exists(LogFile))
+                {
+                    var list = JsonSerializer.Deserialize<List<NotificationItem>>(File.ReadAllText(LogFile));
+                    foreach (var n in (list ?? new()).OrderByDescending(x => x.When).Take(LogMax))
+                    {
+                        n.Read = true;
+                        n.Icon = IconFor(n.Pkg);
+                        Log.Add(n);
+                    }
+                    return;
+                }
+            }
+            catch { }
+            foreach (var n in Items) AddToLog(n);   // first run: start the history with the current list
+        }
+
         // ---------------- history on disk ----------------
 
         private void SaveSoon() { _saveTimer.Stop(); _saveTimer.Start(); }
@@ -555,6 +632,8 @@ namespace PhoneSync.Core
                 var tmp = HistoryFile + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(Items.Where(i => i.Call == null && !IsDemo(i)).ToList()));   // calls and samples are not kept
                 File.Move(tmp, HistoryFile, true);
+                File.WriteAllText(LogFile + ".tmp", JsonSerializer.Serialize(Log.Where(i => !IsDemo(i)).ToList()));
+                File.Move(LogFile + ".tmp", LogFile, true);
                 File.WriteAllText(HiddenFile + ".tmp", JsonSerializer.Serialize(_hidden));
                 File.Move(HiddenFile + ".tmp", HiddenFile, true);
             }
@@ -574,7 +653,7 @@ namespace PhoneSync.Core
                 if (!File.Exists(HistoryFile)) return;
                 var list = JsonSerializer.Deserialize<List<NotificationItem>>(File.ReadAllText(HistoryFile));
                 if (list == null) return;
-                foreach (var n in list.OrderByDescending(x => x.When))
+                foreach (var n in list.Where(x => !IsIgnored(x)).OrderByDescending(x => x.When))
                 {
                     n.Gone = true; // unknown until the next sync
                     n.Icon = IconFor(n.Pkg);

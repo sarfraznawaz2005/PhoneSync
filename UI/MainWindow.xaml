@@ -51,12 +51,12 @@
                 <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,4,0,0" VerticalAlignment="Center" x:Name="InfoRow">
                     <TextBlock Text="{Binding Info.BatteryText}" Margin="0,0,12,0" FontSize="12" />
                     <TextBlock Text="{Binding Info.Android}" Margin="0,0,12,0" FontSize="12" Foreground="{DynamicResource Muted}" />
-                    <TextBlock Text="{Binding Info.StorageText}" FontSize="12" Foreground="{DynamicResource Muted}" />
                 </StackPanel>
                 <!-- toolbar: on the same row as the battery, at the right -->
                 <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                     <!-- icons: Segoe Fluent Icons / MDL2 (same size and style for all) -->
                     <Button Style="{StaticResource FlatButton}" ToolTip="Sync: read all notifications again" Click="Sync_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE72C;" />
+                    <Button x:Name="HistoryBtn" Style="{StaticResource FlatButton}" ToolTip="History: the last 500 notifications" Click="History_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE81C;" />
                     <Button x:Name="RingBtn" Style="{StaticResource FlatButton}" ToolTip="Find my phone: make it ring" Click="Ring_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xEA8F;"
                             Visibility="{Binding Info.CanRing, Converter={StaticResource BoolVis}}" />
                     <Button Style="{StaticResource FlatButton}" ToolTip="Send this PC's clipboard to the phone" Click="SendClip_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE77F;"
@@ -98,7 +98,7 @@
         <Grid Grid.Row="3">
             <TextBlock x:Name="EmptyText" Text="No notifications yet." HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource Muted}" />
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="8,6">
+            <ScrollViewer x:Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="8,6">
                 <ItemsControl x:Name="List" ItemsSource="{Binding Items}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
                     <ItemsControl.ItemTemplate>
@@ -114,6 +114,11 @@
                                         <Separator />
                                         <MenuItem Header="No popups from this app" Click="MuteQuiet_Click" />
                                         <MenuItem Header="Hide this app's notifications" Click="MuteHide_Click" />
+                                        <MenuItem Click="Ignore_Click">
+                                            <MenuItem.Header>
+                                                <TextBlock Text="{Binding IgnoreLabel}" />
+                                            </MenuItem.Header>
+                                        </MenuItem>
                                     </ContextMenu>
                                 </Border.ContextMenu>
                                 <Grid>
@@ -224,6 +229,50 @@
                     </ItemsControl.Template>
                 </ItemsControl>
             </ScrollViewer>
+            <!-- history: the last 500 notifications, read-only (no reply, no remove: they may be gone on the phone) -->
+            <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="8,6" Visibility="Collapsed">
+                <ItemsControl x:Name="LogList" ItemsSource="{Binding Log}"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource Card}" CornerRadius="10" Margin="0,4" Padding="12,10"
+                                    BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                                <Border.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Copy text" Click="CopyText_Click" />
+                                    </ContextMenu>
+                                </Border.ContextMenu>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Width="32" Height="32" VerticalAlignment="Top" Margin="0,2,10,0">
+                                        <Border CornerRadius="8" Background="{DynamicResource AccentSoft}">
+                                            <TextBlock Text="{Binding Initial}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       FontWeight="Bold" Foreground="{DynamicResource Accent}" />
+                                        </Border>
+                                        <Image Source="{Binding Icon}" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    </Grid>
+                                    <StackPanel Grid.Column="1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding App}" FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Text="{Binding TimeText}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                   Visibility="{Binding HasTitle, Converter={StaticResource BoolVis}}" />
+                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
             <!-- short status message ("Syncing…", "Clipboard sent"…): floats over the list bottom, then fades away -->
             <Border x:Name="FlashBox" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="16,0,16,12"
                     Background="{DynamicResource Fg}" CornerRadius="8" Padding="14,8" Visibility="Collapsed" Opacity="0" IsHitTestVisible="False">
@@ -240,7 +289,7 @@
         <!-- footer -->
         <Border Grid.Row="4" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="10,6">
             <!-- buttons share the full width equally, also when the window is resized -->
-            <UniformGrid Rows="1">
+            <UniformGrid x:Name="FooterButtons" Rows="1">
                 <Button Style="{StaticResource FlatButton}" Click="MarkAllRead_Click" HorizontalAlignment="Stretch">✓ Mark All Read</Button>
                 <Button Style="{StaticResource FlatButton}" Click="ClearAll_Click" HorizontalAlignment="Stretch">🗑 Clear All</Button>
                 <Button Style="{StaticResource FlatButton}" Click="ReadAndClear_Click" HorizontalAlignment="Stretch" ToolTip="Mark all read (also in the phone apps), then clear the list">🧹 Read &amp; Clear</Button>

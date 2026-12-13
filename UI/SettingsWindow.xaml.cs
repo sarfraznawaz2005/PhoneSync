@@ -51,6 +51,7 @@ namespace PhoneSync.UI
             CbCallPopups.IsChecked = _cfg.CallPopups;
             CbClip.IsChecked = _cfg.ClipboardToPhone;
             FillMuted();
+            FillIgnored();
             DataText.Text = $"Settings and history are saved in {Settings.Dir}";
             var cur = string.IsNullOrEmpty(_cfg.BluetoothDeviceId)
                 ? new Transports.BtDevice { Id = "", Name = "Find automatically" }
@@ -157,6 +158,21 @@ namespace PhoneSync.UI
             MutedList.Items.Clear();
             foreach (var m in _cfg.MutedApps) MutedList.Items.Add(m);
             if (_cfg.MutedApps.Count == 0) MutedList.Items.Add("(none)");
+        }
+
+        private void FillIgnored()
+        {
+            IgnoredList.Items.Clear();
+            foreach (var r in _cfg.IgnoreRules) IgnoredList.Items.Add(r);
+            if (_cfg.IgnoreRules.Count == 0) IgnoredList.Items.Add("(none)");
+        }
+
+        /// <summary>Stop ignoring: matching notifications still on the phone come back.</summary>
+        private void Unignore_Click(object s, RoutedEventArgs e)
+        {
+            if (IgnoredList.SelectedItem is not IgnoreRule r) return;
+            App.Ctl.Unignore(r);   // takes effect at once
+            FillIgnored();
         }
 
         private void Unmute_Click(object s, RoutedEventArgs e)

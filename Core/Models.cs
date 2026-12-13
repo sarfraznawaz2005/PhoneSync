@@ -38,7 +38,7 @@ namespace PhoneSync.Core
         public string Pkg { get; set; }
         public string App { get; set; }
         private string _title, _text;
-        public string Title { get => _title; set { if (Set(ref _title, value)) { Raise(nameof(HasTitle)); Raise(nameof(HasLink)); Raise(nameof(LinkHost)); } } }
+        public string Title { get => _title; set { if (Set(ref _title, value)) { Raise(nameof(HasTitle)); Raise(nameof(HasLink)); Raise(nameof(LinkHost)); Raise(nameof(IgnoreLabel)); } } }
         public string Text { get => _text; set { if (Set(ref _text, value)) { Otp = OtpFinder.Find(_title, value); Raise(nameof(Otp)); Raise(nameof(HasOtp)); Raise(nameof(LooksHidden)); Raise(nameof(HasLink)); Raise(nameof(LinkHost)); } } }
         public string Sub { get; set; }
         public long When { get; set; }
@@ -98,6 +98,15 @@ namespace PhoneSync.Core
         [JsonIgnore] public string Otp { get; private set; }
         [JsonIgnore] public bool HasOtp => !string.IsNullOrEmpty(Otp);
         [JsonIgnore] public bool HasTitle => !string.IsNullOrWhiteSpace(Title);
+        /// <summary>Menu text for "Ignore this in future": names what is ignored (a whole chat when it has a title).</summary>
+        [JsonIgnore] public string IgnoreLabel
+        {
+            get
+            {
+                static string Cut(string t) { t = (t ?? "").Trim().Replace("\n", " "); return t.Length > 40 ? t.Substring(0, 40) + "…" : t; }
+                return HasTitle ? $"Ignore \"{Cut(Title)}\" from {App} in future" : $"Ignore this text from {App} in future";
+            }
+        }
         [JsonIgnore] public bool CanAct => !Gone;
         [JsonIgnore] public NotifAction ReplyAction => Actions?.FirstOrDefault(a => a.Reply);
         [JsonIgnore] public bool CanReply => ReplyAction != null;
@@ -157,7 +166,7 @@ namespace PhoneSync.Core
             SmsText = f.SmsText ?? SmsText;
             Title = f.Title; Text = f.Text; Gone = false;
             if (changed) Read = false;
-            Raise(nameof(Actions)); Raise(nameof(ButtonActions)); Raise(nameof(HasMarkRead)); Raise(nameof(CanReply)); Raise(nameof(TimeText)); Raise(nameof(App));
+            Raise(nameof(Actions)); Raise(nameof(ButtonActions)); Raise(nameof(HasMarkRead)); Raise(nameof(CanReply)); Raise(nameof(TimeText)); Raise(nameof(App)); Raise(nameof(IgnoreLabel));
         }
     }
 

@@ -28,6 +28,7 @@ namespace PhoneSync.UI
             _ctl.PropertyChanged += (_, e) => Refresh();
             _ctl.Info.PropertyChanged += (_, e) => Refresh();
             _ctl.Items.CollectionChanged += (_, e) => Refresh();
+            _ctl.Log.CollectionChanged += (_, e) => Refresh();
             _ctl.Toast += msg => Footer(msg);
             _ctl.NewNotification += n =>
             {
@@ -142,7 +143,8 @@ namespace PhoneSync.UI
                 LinkState.Connecting or LinkState.Pairing => "Warn",
                 _ => "Bad",
             });
-            bool none = _view == null ? _ctl.Items.Count == 0 : _view.IsEmpty;
+            bool none = _history ? _ctl.Log.Count == 0 : (_view == null ? _ctl.Items.Count == 0 : _view.IsEmpty);
+            EmptyText.Text = _history ? "No history yet." : "No notifications yet.";
             EmptyText.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
             InfoRow.Visibility = _ctl.IsConnected ? Visibility.Visible : Visibility.Collapsed;
             StatusRow.Visibility = _ctl.IsConnected ? Visibility.Collapsed : Visibility.Visible;   // when connected, the link type shows on the first line
@@ -348,6 +350,31 @@ namespace PhoneSync.UI
 
         private void MuteQuiet_Click(object s, RoutedEventArgs e) => Mute(s, false);
         private void MuteHide_Click(object s, RoutedEventArgs e) => Mute(s, true);
+
+        private void Ignore_Click(object s, RoutedEventArgs e)
+        {
+            var n = ItemOf(s);
+            if (n == null) return;
+            _ctl.Ignore(n);
+            Footer("Ignored from now on. Undo in Settings.");
+        }
+
+        // ---------------- history view ----------------
+
+        private bool _history;
+
+        /// <summary>History button: switch between the live list and the last 500 notifications.</summary>
+        private void History_Click(object s, RoutedEventArgs e)
+        {
+            _history = !_history;
+            ListScroll.Visibility = _history ? Visibility.Collapsed : Visibility.Visible;
+            LogScroll.Visibility = _history ? Visibility.Visible : Visibility.Collapsed;
+            FooterButtons.IsEnabled = !_history;   // the buttons act on the live list
+            HistoryBtn.Background = _history ? (Brush)FindResource("AccentSoft") : Brushes.Transparent;
+            HistoryBtn.ToolTip = _history ? "Back to notifications" : "History: the last 500 notifications";
+            if (_history) LogScroll.ScrollToTop();
+            Refresh();
+        }
 
         private void Mute(object s, bool hideAll)
         {

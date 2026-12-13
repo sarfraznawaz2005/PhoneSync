@@ -15,6 +15,25 @@ namespace PhoneSync.Core
         public override string ToString() => $"{Name} – {(HideAll ? "hidden" : "no popups")}";
     }
 
+    /// <summary>"Ignore this in future": notifications from this app with this title (or, with no title, this text)
+    /// are dropped. Plain match, not case-sensitive.</summary>
+    public sealed class IgnoreRule
+    {
+        public string Pkg { get; set; } = "";
+        public string App { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string Text { get; set; } = "";
+
+        public bool Matches(string pkg, string title, string text)
+        {
+            if (pkg != Pkg) return false;
+            if (!string.IsNullOrWhiteSpace(Title)) return string.Equals((title ?? "").Trim(), Title.Trim(), StringComparison.OrdinalIgnoreCase);
+            return string.Equals((text ?? "").Trim(), Text.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        public override string ToString() => $"{App} – " + (string.IsNullOrWhiteSpace(Title) ? $"text \"{Text}\"" : $"\"{Title}\"");
+    }
+
     /// <summary>User settings, saved as JSON in %APPDATA%\PhoneSync\settings.json.</summary>
     public sealed class Settings
     {
@@ -52,6 +71,8 @@ namespace PhoneSync.Core
         public bool Paused { get; set; } = false;
         /// <summary>Apps muted by the user (right-click a notification).</summary>
         public System.Collections.Generic.List<MutedApp> MutedApps { get; set; } = new();
+        /// <summary>Notifications the user chose to ignore (right-click › Ignore).</summary>
+        public System.Collections.Generic.List<IgnoreRule> IgnoreRules { get; set; } = new();
         /// <summary>Show a popup for incoming calls (even when desktop popups are off).</summary>
         public bool CallPopups { get; set; } = true;
         /// <summary>Send text copied on the PC to the phone automatically. Off by default: the clipboard can hold passwords.</summary>
