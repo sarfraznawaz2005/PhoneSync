@@ -101,7 +101,8 @@ namespace PhoneSync.UI
             _lastClip = text;
             ClipboardUtil.Set(text);
             Footer("Copied from phone");
-            App.TrayIcon?.Balloon("Copied from phone", text.Length > 80 ? text.Substring(0, 80) + "…" : text);
+            // own popup, not a Windows balloon: a balloon stays in the Action Center
+            ToastWindow.ShowMessage("Copied from phone", text.Length > 80 ? text.Substring(0, 80) + "…" : text);
         }
 
         private async void SendClip_Click(object s, RoutedEventArgs e)
@@ -213,6 +214,8 @@ namespace PhoneSync.UI
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
             Topmost = true; Topmost = false; // bring to front
+            // the window now shows everything: close the popups
+            ToastWindow.CloseAll();
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);

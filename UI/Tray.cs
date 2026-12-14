@@ -34,12 +34,6 @@ namespace PhoneSync.UI
             Update();
         }
 
-        /// <summary>Short Windows notification from the tray icon.</summary>
-        public void Balloon(string title, string text)
-        {
-            try { _icon.ShowBalloonTip(3000, title, string.IsNullOrEmpty(text) ? " " : text, WinForms.ToolTipIcon.None); } catch { }
-        }
-
         public void Update()
         {
             var ctl = App.Ctl;

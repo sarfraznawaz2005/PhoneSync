@@ -38,7 +38,7 @@
                 <TextBlock Text="📞 Incoming call" FontWeight="SemiBold" Foreground="{DynamicResource Good}"
                            Visibility="{Binding IsCall, Converter={StaticResource BoolVis}}" />
                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="80" Margin="0,2,0,0" />
-                <WrapPanel Margin="0,8,0,0">
+                <WrapPanel x:Name="ActionRow" Margin="0,8,0,0">
                     <Button Style="{StaticResource ChipButton}" Click="CopyOtp_Click" FontWeight="SemiBold"
                             Visibility="{Binding HasOtp, Converter={StaticResource BoolVis}}">
                         <TextBlock><Run Text="📋 Copy " /><Run Text="{Binding Otp, Mode=OneWay}" /></TextBlock>

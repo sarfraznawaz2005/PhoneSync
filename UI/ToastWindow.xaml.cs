@@ -30,7 +30,14 @@ namespace PhoneSync.UI
         {
             if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset) { Close(); return; } // Clear all
             // an SMS copy joined into its Messages item keeps its popup
+            if (IsMessage) return;   // a message popup is not in the list
             if (!_ownAction && !App.Ctl.Items.Contains(_n) && !App.Ctl.WasMerged(_n.Key)) Close();
+        }
+
+        /// <summary>The main window opened: close all popups. A popup with a reply being typed stays, so the text is not lost.</summary>
+        public static void CloseAll()
+        {
+            foreach (var t in Open.Where(t => !t._replying).ToList()) t.Close();
         }
 
         public static void Show(NotificationItem n)
@@ -45,11 +52,23 @@ namespace PhoneSync.UI
             if (App.Cfg.PopupSound) SystemSounds.Asterisk.Play();
         }
 
+        /// <summary>A PhoneSync message popup (for example "Copied from phone"): not a phone notification, no buttons.
+        /// Used instead of a Windows tray balloon, which stays in the Action Center and cannot be removed.</summary>
+        public static void ShowMessage(string title, string text)
+        {
+            var n = new NotificationItem { Key = "msg|" + title, App = "PhoneSync", Title = title };
+            n.Text = text;
+            Show(n);
+        }
+
+        private bool IsMessage => _n.Key != null && _n.Key.StartsWith("msg|");
+
         private ToastWindow(NotificationItem n)
         {
             InitializeComponent();
             _n = n;
             DataContext = n;
+            if (IsMessage) ActionRow.Visibility = Visibility.Collapsed;   // no Copy/Reply/Open buttons for a message
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Clamp(App.Cfg.PopupSeconds, 3, 120)) };
             _timer.Tick += (_, __) => { if ((!IsMouseOver || _n.IsCall) && !_replying) Close(); };
             if (!n.IsCall) _timer.Start();   // a call popup stays until the call stops ringing
@@ -93,10 +112,11 @@ namespace PhoneSync.UI
             _timer.Start();
         }
 
+        // close first: opening the main window closes all popups, and a second Close() would throw
         private void Open_Click(object s, RoutedEventArgs e)
         {
-            App.Win.ShowNearTray();
             Close();
+            App.Win.ShowNearTray();
         }
 
         /// <summary>A click on the empty part of the popup opens the main window. Buttons and the reply box keep their own clicks.</summary>
@@ -105,8 +125,8 @@ namespace PhoneSync.UI
             for (var d = e.OriginalSource as DependencyObject; d != null && d != s; d = System.Windows.Media.VisualTreeHelper.GetParent(d))
                 if (d is System.Windows.Controls.Primitives.ButtonBase || d is System.Windows.Controls.Primitives.TextBoxBase) return;
             if (_replying) return;
-            App.Win.ShowNearTray();
             Close();
+            App.Win.ShowNearTray();
         }
 
         private async void Action_Click(object s, RoutedEventArgs e)
