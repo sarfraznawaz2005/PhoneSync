@@ -148,6 +148,8 @@ namespace PhoneSync.UI
             bool none = _history ? _ctl.Log.Count == 0 : (_view == null ? _ctl.Items.Count == 0 : _view.IsEmpty);
             EmptyText.Text = _history ? "No history yet." : "No notifications yet.";
             EmptyText.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+            // footer buttons act on the live list: off in history, and off when there is nothing to act on
+            FooterButtons.IsEnabled = !_history && _ctl.Items.Count > 0;
             InfoRow.Visibility = _ctl.IsConnected ? Visibility.Visible : Visibility.Collapsed;
             var rm = RingerModes.FirstOrDefault(m => m.Mode == _ctl.Info.Ringer);
             RingerBtn.Content = rm.Glyph ?? RingerModes[0].Glyph;
@@ -471,7 +473,6 @@ namespace PhoneSync.UI
             _history = !_history;
             ListScroll.Visibility = _history ? Visibility.Collapsed : Visibility.Visible;
             LogScroll.Visibility = _history ? Visibility.Visible : Visibility.Collapsed;
-            FooterButtons.IsEnabled = !_history;   // the buttons act on the live list
             HistoryBtn.Background = _history ? (Brush)FindResource("AccentSoft") : Brushes.Transparent;
             HistoryBtn.ToolTip = _history ? "Back to notifications" : "History: the last 500 notifications";
             if (_history) LogScroll.ScrollToTop();
