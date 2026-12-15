@@ -43,7 +43,10 @@ namespace PhoneSync.UI
             _pause.Text = paused ? "Resume" : "Pause";
             _pause.Checked = paused;
             var key = $"{st}|{unread}|{paused}";
-            string tip = paused ? "PhoneSync – Paused" : $"PhoneSync – {ctl.StatusLine}" + (unread > 0 ? $" – {unread} unread" : "");
+            int battery = ctl.Info.Battery;
+            string tip = paused ? "PhoneSync – Paused" : $"PhoneSync – {ctl.StatusLine}"
+                + (ctl.IsConnected && battery >= 0 ? $" – {battery}%" : "")
+                + (unread > 0 ? $" – {unread} unread" : "");
             _icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
             if (key == _lastKey) return;
             _lastKey = key;

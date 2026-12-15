@@ -26,7 +26,11 @@ namespace PhoneSync.UI
             Height = Math.Max(MinHeight, App.Cfg.WinHeight);
 
             _ctl.PropertyChanged += (_, e) => Refresh();
-            _ctl.Info.PropertyChanged += (_, e) => Refresh();
+            _ctl.Info.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(PhoneInfo.Battery)) CheckBatteryFull();
+                Refresh();
+            };
             _ctl.Items.CollectionChanged += (_, e) => Refresh();
             _ctl.Log.CollectionChanged += (_, e) => Refresh();
             _ctl.Toast += msg => Footer(msg);
@@ -137,6 +141,20 @@ namespace PhoneSync.UI
         }
 
         private void Resume_Click(object s, RoutedEventArgs e) => _ctl.SetPaused(false);
+
+        // ---------------- battery full ----------------
+
+        private bool _fullShown;   // the "battery full" popup shows one time; it is armed again when the battery goes below 100%
+
+        private void CheckBatteryFull()
+        {
+            int b = _ctl.Info.Battery;
+            if (b < 0) return;
+            if (b < 100) { _fullShown = false; return; }
+            if (_fullShown) return;
+            _fullShown = true;
+            ToastWindow.ShowMessage("Phone battery is full", _ctl.Info.Charging ? "100%. You can unplug the charger." : "100%");
+        }
 
         private void Refresh()
         {

@@ -50,7 +50,19 @@
                 <Border Grid.Row="1" Grid.ColumnSpan="2" Height="1" Background="{DynamicResource Line}" Margin="0,8,0,4" />
                 <TextBlock x:Name="StatusRow" Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding StatusLine}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
                 <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,4,0,0" VerticalAlignment="Center" x:Name="InfoRow">
-                    <TextBlock Text="{Binding Info.BatteryText}" Margin="0,0,12,0" FontSize="12" />
+                    <TextBlock Text="{Binding Info.BatteryText}" Margin="0,0,12,0" FontSize="12">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <!-- red when the phone battery is full -->
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Info.Battery}" Value="100">
+                                        <Setter Property="Foreground" Value="{DynamicResource Bad}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="{Binding Info.Android}" Margin="0,0,12,0" FontSize="12" Foreground="{DynamicResource Muted}" />
                 </StackPanel>
                 <!-- toolbar: on the same row as the battery, at the right -->
