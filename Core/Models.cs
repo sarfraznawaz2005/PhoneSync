@@ -177,14 +177,17 @@ namespace PhoneSync.Core
         private bool _charging, _listener = true;
         private long _free, _total;
         public string Model { get => _model; set => Set(ref _model, value); }
-        public string Android { get => _android; set => Set(ref _android, value); }
+        public string Android { get => _android; set { if (Set(ref _android, value)) Raise(nameof(StorageTip)); } }
         public int Battery { get => _battery; set { if (Set(ref _battery, value)) Raise(nameof(BatteryText)); } }
         public bool Charging { get => _charging; set { if (Set(ref _charging, value)) Raise(nameof(BatteryText)); } }
         public bool ListenerOn { get => _listener; set => Set(ref _listener, value); }
-        public long StorageFree { get => _free; set { if (Set(ref _free, value)) Raise(nameof(StorageText)); } }
-        public long StorageTotal { get => _total; set { if (Set(ref _total, value)) Raise(nameof(StorageText)); } }
+        public long StorageFree { get => _free; set { if (Set(ref _free, value)) { Raise(nameof(StorageText)); Raise(nameof(StorageTip)); } } }
+        public long StorageTotal { get => _total; set { if (Set(ref _total, value)) { Raise(nameof(StorageText)); Raise(nameof(StorageTip)); } } }
         public string BatteryText => Battery < 0 ? "" : $"{(Charging ? "⚡" : "🔋")} {Battery}%";
         public string StorageText => StorageTotal <= 0 ? "" : $"💾 {StorageFree / 1e9:0.#} GB free";
+        /// <summary>Tooltip for the free-space text: free of total, and the Android version.</summary>
+        public string StorageTip => StorageTotal <= 0 ? Android
+            : $"{StorageFree / 1e9:0.#} GB free of {StorageTotal / 1e9:0.#} GB" + (Android == "" ? "" : $"\n{Android}");
 
         /// <summary>Features the phone app supports (older phone apps send none).</summary>
         private HashSet<string> _caps = new();

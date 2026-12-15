@@ -63,7 +63,8 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <TextBlock Text="{Binding Info.Android}" Margin="0,0,12,0" FontSize="12" Foreground="{DynamicResource Muted}" />
+                    <!-- phone free space; the tooltip shows the total size and the Android version -->
+                    <TextBlock Text="{Binding Info.StorageText}" ToolTip="{Binding Info.StorageTip}" Margin="0,0,12,0" FontSize="12" Foreground="{DynamicResource Muted}" />
                 </StackPanel>
                 <!-- toolbar: on the same row as the battery, at the right -->
                 <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
