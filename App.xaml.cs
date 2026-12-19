@@ -15,6 +15,24 @@ namespace PhoneSync
         private Mutex _mutex;
         private EventWaitHandle _showEvent;
 
+        // Selected text: show "Copy". No selection: show the card's own menu (or nothing).
+        private void SelText_ContextMenuOpening(object sender, System.Windows.Controls.ContextMenuEventArgs e)
+        {
+            var tb = (System.Windows.Controls.TextBox)sender;
+            if (tb.SelectionLength > 0) return;
+            e.Handled = true;
+            for (var p = VisualTreeHelper.GetParent(tb); p != null; p = VisualTreeHelper.GetParent(p))
+            {
+                if (p is FrameworkElement fe && fe.ContextMenu != null)
+                {
+                    fe.ContextMenu.PlacementTarget = fe;
+                    fe.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                    fe.ContextMenu.IsOpen = true;
+                    return;
+                }
+            }
+        }
+
         internal static Settings Cfg { get; private set; }
         internal static Controller Ctl { get; private set; }
         internal static Tray TrayIcon { get; private set; }

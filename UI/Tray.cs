@@ -62,7 +62,7 @@ namespace PhoneSync.UI
         }
 
         /// <summary>Phone shape. Its colour shows the state:
-        /// pink when there are unread items; else green connected, orange connecting or not connected, grey paused.
+        /// pink with a pink dot (bottom right) when there are unread items; else green connected, orange connecting or not connected, grey paused.
         /// A solid red X (top right) shows that the phone cannot connect.</summary>
         internal static Icon Draw(LinkState st, int unread, bool paused, bool cross)
         {
@@ -87,6 +87,15 @@ namespace PhoneSync.UI
                 // home button
                 using (var btn = new SolidBrush(Color.White))
                     g.FillEllipse(btn, 7.1f * s, 12.7f * s, 1.8f * s, 1.8f * s);
+                if (unread > 0)
+                {
+                    // badge dot, bottom right, with a white edge (the red X uses the top right)
+                    float cx = 11.5f * s, cy = 11.5f * s;
+                    using (var edge = new SolidBrush(Color.White))
+                        g.FillEllipse(edge, cx - 4.5f * s, cy - 4.5f * s, 9f * s, 9f * s);
+                    using (var dot = new SolidBrush(color))
+                        g.FillEllipse(dot, cx - 3.6f * s, cy - 3.6f * s, 7.2f * s, 7.2f * s);
+                }
                 if (cross)
                 {
                     // solid red X, top right, with a white edge so it stands out from the phone

@@ -72,6 +72,21 @@
             <Setter Property="CaretBrush" Value="{DynamicResource Fg}" />
             <Setter Property="Padding" Value="6,4" />
         </Style>
+        <!-- read-only TextBox that looks like a TextBlock, so the user can select text and right-click > Copy -->
+        <ContextMenu x:Key="CopyMenu" x:Shared="False">
+            <MenuItem Command="ApplicationCommands.Copy" Header="Copy" />
+        </ContextMenu>
+        <Style x:Key="SelText" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="IsReadOnlyCaretVisible" Value="False" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Fg}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="ContextMenu" Value="{StaticResource CopyMenu}" />
+            <EventSetter Event="ContextMenuOpening" Handler="SelText_ContextMenuOpening" />
+        </Style>
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource Fg}" />
             <Setter Property="Margin" Value="0,4" />

@@ -167,11 +167,11 @@
                                             <Button Grid.Column="2" Style="{StaticResource FlatButton}" Padding="5,0" ToolTip="Remove from list"
                                                     Click="Dismiss_Click" Foreground="{DynamicResource Muted}">✕</Button>
                                         </Grid>
-                                        <TextBlock x:Name="TitleT" Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"
-                                                   Visibility="{Binding HasTitle, Converter={StaticResource BoolVis}}" />
+                                        <TextBox x:Name="TitleT" Style="{StaticResource SelText}" Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Margin="0,2,0,0"
+                                                 Visibility="{Binding HasTitle, Converter={StaticResource BoolVis}}" />
                                         <TextBlock Text="📞 Incoming call" FontWeight="SemiBold" Foreground="{DynamicResource Good}" Margin="0,2,0,0"
                                                    Visibility="{Binding IsCall, Converter={StaticResource BoolVis}}" />
-                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,2,0,0" MaxHeight="160" TextTrimming="CharacterEllipsis" />
+                                        <TextBox Style="{StaticResource SelText}" Text="{Binding Text, Mode=OneWay}" Margin="0,2,0,0" MaxHeight="160" />
                                         <!-- earlier messages of the same chat -->
                                         <Button Style="{StaticResource FlatButton}" HorizontalAlignment="Left" Margin="-8,2,0,0" Click="Earlier_Click"
                                                 Foreground="{DynamicResource Accent}" Visibility="{Binding HasEarlier, Converter={StaticResource BoolVis}}">
@@ -280,9 +280,9 @@
                                             <TextBlock Text="{Binding App}" FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Grid.Column="1" Text="{Binding TimeText}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="6,0,0,0" VerticalAlignment="Center" />
                                         </Grid>
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"
-                                                   Visibility="{Binding HasTitle, Converter={StaticResource BoolVis}}" />
-                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        <TextBox Style="{StaticResource SelText}" Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Margin="0,2,0,0"
+                                                 Visibility="{Binding HasTitle, Converter={StaticResource BoolVis}}" />
+                                        <TextBox Style="{StaticResource SelText}" Text="{Binding Text, Mode=OneWay}" Margin="0,2,0,0" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
