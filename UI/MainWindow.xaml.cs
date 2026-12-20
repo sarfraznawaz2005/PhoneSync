@@ -348,6 +348,7 @@ namespace PhoneSync.UI
 
         private void Sync_Click(object s, RoutedEventArgs e) { _ctl.Sync(); Footer("Syncing…"); }
         private void Settings_Click(object s, RoutedEventArgs e) => SettingsWindow.Open();
+        private void PhoneScreen_Click(object s, RoutedEventArgs e) => ScreenWindow.Open();
         private void MarkAllRead_Click(object s, RoutedEventArgs e) => _ctl.MarkAllRead();
 
         private void ClearAll_Click(object s, RoutedEventArgs e) => _ctl.ClearAll();

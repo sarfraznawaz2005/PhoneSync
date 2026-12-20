@@ -76,6 +76,15 @@ final class Hub {
             if (c != null) {
                 String rm = ringerName(c);
                 if (rm != null) o.put("ringer", rm);
+                // for "Show phone screen" on the PC (scrcpy over adb). Own try: "adb_wifi_enabled" is a hidden
+                // key that newer Android may refuse; that must not lose the battery and storage below.
+                try {
+                    android.content.ContentResolver cr = c.getContentResolver();
+                    o.put("devOptions", android.provider.Settings.Global.getInt(cr, android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1);
+                    o.put("usbDebug", android.provider.Settings.Global.getInt(cr, android.provider.Settings.Global.ADB_ENABLED, 0) == 1);
+                    o.put("wifiDebug", android.provider.Settings.Global.getInt(cr, "adb_wifi_enabled", 0) == 1);
+                } catch (Exception ignored) {
+                }
                 Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
                 if (b != null) {
                     int lvl = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);

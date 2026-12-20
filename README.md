@@ -81,6 +81,7 @@ Both the PC and the phone must have Bluetooth on, and the phone must be paired i
 | 🔊 Ringer | Menu: **Ring**, **Vibrate**, **Silent**. The icon shows the phone's current mode, also when you change it on the phone. |
 | 🔔 Find my phone | The phone rings loudly for up to 60 seconds, even on silent. Stop it with 🔕 on the PC, the **Stop** button on the phone, or by opening PhoneSync on the phone. |
 | 📋 Clipboard | Sends the PC clipboard to the phone. |
+| 📱 Phone screen | Shows the phone screen in a window on the PC (see **Phone screen** below). |
 | ⚙ Settings | Opens Settings. |
 
 ### Notifications
@@ -110,6 +111,20 @@ Drag files from Explorer and drop them on the PhoneSync window. Works over Wi-Fi
 - Each file is checked with SHA-256. A damaged file is not installed or kept.
 - Bluetooth is slow: a 50 MB file can take several minutes.
 - Tip: the window stays open while you hold the mouse button down outside it, so you can start dragging in Explorer and drop on the window.
+
+### Phone screen
+
+Click the phone button in the window header. PhoneSync shows the phone screen in a window, and you control the phone with the mouse and keyboard.
+
+- It uses [scrcpy](https://github.com/Genymobile/scrcpy) (free, open source). If scrcpy is not on the PC, PhoneSync asks, then downloads a fixed version from the official GitHub page to `%LOCALAPPDATA%\PhoneSync\scrcpy`. It checks the SHA-256 checksum before it uses the file.
+- Choose **USB cable** or **Wi-Fi** in the window or in ⚙ Settings › **Phone screen**.
+- If something is missing, the window shows only the steps that are left. For example: turn on USB debugging, or tap Allow on the phone.
+- **USB:** turn on Developer options and USB debugging on the phone.
+- **Wi-Fi** (Android 11+): turn on Wireless debugging, then pair one time with the 6-digit code from *Wireless debugging › Pair device with pairing code*.
+- **Xiaomi, Redmi, POCO:** also turn on *USB debugging (Security settings)*, then restart the phone. Without it you cannot control the phone.
+- The phone app does not need new permissions.
+- While the screen is shown, the phone stays awake (up to 30 minutes without use). Closing the window turns the phone screen off, so it locks. **Alt+P** in the window presses the phone's power button (lock or wake).
+- The PIN/password screen and some apps (banks) show black: Android blocks them from screen capture. Typing still works: type the PIN and press Enter.
 
 ### Clipboard
 

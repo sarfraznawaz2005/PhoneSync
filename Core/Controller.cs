@@ -95,6 +95,7 @@ namespace PhoneSync.Core
                 case "info":
                     Info.Update(m);
                     if (m["ips"] is JsonArray ips) RememberHosts(ips.Select(x => (string)x).Where(x => !string.IsNullOrWhiteSpace(x)).ToList());
+                    _infoWait?.TrySetResult(true);
                     break;
                 case "icon":
                     SaveIcon((string)m["pkg"], (string)m["png"]);
@@ -252,6 +253,15 @@ namespace PhoneSync.Core
             if (!await Link.SendAsync(new JsonObject { ["t"] = kind + "End", ["id"] = id, ["sha256"] = Convert.ToHexString(sha.Hash) }))
                 return "The connection was lost while sending.";
             return null;
+        }
+
+        private TaskCompletionSource<bool> _infoWait;
+        /// <summary>Asks the phone for fresh info and waits for it (up to 3 s). False when not connected or no answer.</summary>
+        public async Task<bool> RefreshInfoAsync()
+        {
+            var w = _infoWait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!await Link.SendAsync(new JsonObject { ["t"] = "info" })) return false;
+            return await Task.WhenAny(w.Task, Task.Delay(3000)) == w.Task;
         }
 
         public Task<bool> RingAsync(bool on) => Link.SendAsync(new JsonObject { ["t"] = on ? "ring" : "stopRing" });

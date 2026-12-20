@@ -16,6 +16,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- ringer mode Silent: Android counts it as a Do Not Disturb change (granted at install; notification access also gives it) -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- install an APK dropped on the PC window; Android still asks the user to tap Install each time -->

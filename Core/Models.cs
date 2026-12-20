@@ -199,6 +199,10 @@ namespace PhoneSync.Core
         private string _ringer = "";
         /// <summary>Phone ringer mode: "normal", "vibrate" or "silent" ("" when not known).</summary>
         public string Ringer { get => _ringer; set => Set(ref _ringer, value); }
+        /// <summary>Phone debug switches, for "Show phone screen". Null: not known (older phone app or not connected).</summary>
+        public bool? DevOptions { get; private set; }
+        public bool? UsbDebug { get; private set; }
+        public bool? WifiDebug { get; private set; }
 
         public void Update(JsonObject j)
         {
@@ -214,6 +218,9 @@ namespace PhoneSync.Core
             Charging = (bool?)j["charging"] ?? Charging;
             ListenerOn = (bool?)j["listener"] ?? ListenerOn;
             Ringer = (string)j["ringer"] ?? Ringer;
+            DevOptions = (bool?)j["devOptions"] ?? DevOptions;
+            UsbDebug = (bool?)j["usbDebug"] ?? UsbDebug;
+            WifiDebug = (bool?)j["wifiDebug"] ?? WifiDebug;
             StorageFree = (long?)j["storageFree"] ?? StorageFree;
             StorageTotal = (long?)j["storageTotal"] ?? StorageTotal;
         }

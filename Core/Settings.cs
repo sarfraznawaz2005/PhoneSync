@@ -58,6 +58,8 @@ namespace PhoneSync.Core
         public string AdbPath { get; set; } = "";
         /// <summary>When Wi-Fi is selected but the phone cannot be reached, connect by Bluetooth instead.</summary>
         public bool BluetoothFallback { get; set; } = true;
+        /// <summary>"Show phone screen" (scrcpy) connects over Wi-Fi (wireless debugging) instead of the USB cable.</summary>
+        public bool ScreenOverWifi { get; set; } = false;
 
         // behaviour
         public bool StartWithWindows { get; set; } = false;

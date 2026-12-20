@@ -78,6 +78,7 @@
                             Visibility="{Binding Info.CanRing, Converter={StaticResource BoolVis}}" />
                     <Button Style="{StaticResource FlatButton}" ToolTip="Send this PC's clipboard to the phone" Click="SendClip_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE77F;"
                             Visibility="{Binding Info.CanClip, Converter={StaticResource BoolVis}}" />
+                    <Button Style="{StaticResource FlatButton}" ToolTip="Show the phone screen on this PC" Click="PhoneScreen_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE8EA;" />
                     <Button Style="{StaticResource FlatButton}" ToolTip="Settings" Click="Settings_Click" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Padding="9,2" Content="&#xE713;" />
                 </StackPanel>
             </Grid>

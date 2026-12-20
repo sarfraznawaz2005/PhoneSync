@@ -94,7 +94,7 @@ namespace PhoneSync.Core
                 if (State != LinkState.Disconnected)
                     SetState(LinkState.Disconnected, "Connection lost" + (_lastDrop != null ? $" ({_lastDrop})" : "") + ". Retrying…");
                 _lastDrop = null;
-                delay = hadSession ? 2 : Math.Min(delay * 2, 30);
+                delay = hadSession ? 2 : Math.Min(delay * 2, 10);
                 try { await Task.Delay(TimeSpan.FromSeconds(delay), ct); } catch { break; }
             }
         }
@@ -177,7 +177,7 @@ namespace PhoneSync.Core
         /// <summary>Looks for the paired phone on the local network. Returns null when it is not there.</summary>
         private async Task<FoundPhone> FindPhoneOnWifiAsync(CancellationToken ct)
         {
-            var found = await Transports.DiscoverAsync(1500, ct);
+            var found = await Transports.DiscoverAsync(3000, ct);
             FoundPhone pick = null;
             if (!string.IsNullOrEmpty(_cfg.PhoneId))
             {

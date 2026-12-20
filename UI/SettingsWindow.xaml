@@ -96,6 +96,18 @@
                     </StackPanel>
                 </Border>
 
+                <!-- phone screen (scrcpy) -->
+                <Border Style="{StaticResource Section}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource H}" Text="Phone screen" />
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="RbScreenUsb" GroupName="scr" Content="USB cable" Margin="0,0,12,0" />
+                            <RadioButton x:Name="RbScreenWifi" GroupName="scr" Content="Wi-Fi" />
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Note}" Text="How the phone screen button connects. Wi-Fi needs Android 11 or newer and a one-time pairing." />
+                    </StackPanel>
+                </Border>
+
                 <!-- notifications -->
                 <Border Style="{StaticResource Section}">
                     <StackPanel>

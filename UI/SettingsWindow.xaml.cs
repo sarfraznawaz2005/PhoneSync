@@ -39,6 +39,8 @@ namespace PhoneSync.UI
             HostBox.Text = _cfg.FixedHost;
             FoundHostText.Text = string.IsNullOrEmpty(_cfg.PhoneHost) ? "Found address: none yet" : $"Found address: {_cfg.PhoneHost}";
             CbBtFallback.IsChecked = _cfg.BluetoothFallback;
+            RbScreenUsb.IsChecked = !_cfg.ScreenOverWifi;
+            RbScreenWifi.IsChecked = _cfg.ScreenOverWifi;
             AdbBox.Text = _cfg.AdbPath;
             var adb = Transports.FindAdb(_cfg.AdbPath);
             AdbFound.Text = adb == null ? "adb.exe not found on this PC." : $"Using: {adb}";
@@ -202,6 +204,7 @@ namespace PhoneSync.UI
                 _cfg.BluetoothDeviceName = d.Id == "" ? "" : d.Name;
             }
             _cfg.BluetoothFallback = CbBtFallback.IsChecked == true;
+            _cfg.ScreenOverWifi = RbScreenWifi.IsChecked == true;
             _cfg.DesktopPopups = CbPopups.IsChecked == true;
             _cfg.PopupSeconds = int.TryParse(PopupSecs.Text, out var sec) ? Math.Clamp(sec, 3, 120) : 8;
             _cfg.PopupSound = CbSound.IsChecked == true;

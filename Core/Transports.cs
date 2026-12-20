@@ -36,7 +36,7 @@ namespace PhoneSync.Core
             try
             {
                 using var to = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                to.CancelAfter(TimeSpan.FromSeconds(6));
+                to.CancelAfter(TimeSpan.FromSeconds(15));   // a sleeping phone can take 10+ s to wake its Wi-Fi
                 await c.ConnectAsync(host, port, to.Token);
                 return (c.GetStream(), c);
             }
@@ -181,7 +181,8 @@ namespace PhoneSync.Core
                 }
                 catch { }
             }
-            return null;
+            // the scrcpy that "Show phone screen" downloads comes with its own adb.exe
+            return PhoneScreen.BundledAdb();
         }
 
         public static async Task<string> RunAdbAsync(string adb, string args, CancellationToken ct)

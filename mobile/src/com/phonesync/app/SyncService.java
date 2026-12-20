@@ -19,6 +19,7 @@ import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.net.wifi.WifiManager;
 
 import org.json.JSONObject;
 
@@ -49,6 +50,7 @@ public class SyncService extends Service {
     private ServerSocket tcp;
     private DatagramSocket udp;
     private BluetoothServerSocket bt;
+    private WifiManager.WifiLock wifiLock;
     private int lastBattery = -2;
     private boolean lastCharging;
 
@@ -81,6 +83,14 @@ public class SyncService extends Service {
         if (Build.VERSION.SDK_INT >= 29)
             startForeground(ID_SVC, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(ID_SVC, n);
+        // keep Wi-Fi out of power save, or the PC cannot reach the phone while the screen is off
+        // (Android 14+ applies this only while the screen is on)
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        if (wm != null) {
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "PhoneSync");
+            wifiLock.setReferenceCounted(false);
+            wifiLock.acquire();
+        }
         running = true;
         thread(this::tcpLoop, "ps-tcp");
         thread(this::udpLoop, "ps-udp");
@@ -102,6 +112,7 @@ public class SyncService extends Service {
         running = false;
         try { unregisterReceiver(battery); } catch (Exception ignored) { }
         try { unregisterReceiver(ringer); } catch (Exception ignored) { }
+        try { if (wifiLock != null) wifiLock.release(); } catch (Exception ignored) { }
         try { if (tcp != null) tcp.close(); } catch (Exception ignored) { }
         try { if (udp != null) udp.close(); } catch (Exception ignored) { }
         try { if (bt != null) bt.close(); } catch (Exception ignored) { }
