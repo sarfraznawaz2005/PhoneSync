@@ -160,12 +160,24 @@ final class Hub {
             }
             synchronized (smsItems) {
                 long cutoff = System.currentTimeMillis() - 15 * 60 * 1000L;
-                for (JSONObject j : smsItems) if (j.optLong("when") > cutoff) a.put(j);
+                // shortcut: smsItems is in memory only, an app restart loses it; save it (encrypted) if that matters
+                int shown = a.length();   // compare with notifications only, not the SMS added below
+                for (JSONObject j : smsItems) if (j.optLong("when") > cutoff || hiddenOnPhone(a, shown, j.optLong("when"))) a.put(j);
             }
             o.put("t", "list").put("items", a).put("listener", listener != null);
         } catch (Exception ignored) {
         }
         return o;
+    }
+
+    /** True when a notification still on the phone has its text hidden by Android and came with this SMS. The PC was
+     *  asleep or away: it needs the old SMS copy to show the text. Same time window and text check as SameSms on the PC. */
+    private static boolean hiddenOnPhone(JSONArray a, int count, long when) {
+        for (int i = 0; i < count; i++) {
+            JSONObject n = a.optJSONObject(i);
+            if (Math.abs(n.optLong("when") - when) <= 180_000L && n.optString("text").toLowerCase(java.util.Locale.ROOT).contains("sensitive notification content hidden")) return true;
+        }
+        return false;
     }
 
     static void onPosted(StatusBarNotification sbn) {
