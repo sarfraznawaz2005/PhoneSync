@@ -285,7 +285,10 @@ final class Hub {
                 boolean reply = false;
                 RemoteInput[] ri = a.getRemoteInputs();
                 if (ri != null) for (RemoteInput r : ri) if (r.getAllowFreeFormInput()) reply = true;
-                acts.put(new JSONObject().put("i", i).put("title", a.title.toString()).put("reply", reply));
+                String name = a.title.toString();
+                // when Android hides the text it also blanks the button names; the button type stays
+                if (name.isEmpty() && Build.VERSION.SDK_INT >= 28 && a.getSemanticAction() == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ) name = "Mark as read";
+                acts.put(new JSONObject().put("i", i).put("title", name).put("reply", reply));
             }
             if (call != null) {
                 j.put("call", call);
