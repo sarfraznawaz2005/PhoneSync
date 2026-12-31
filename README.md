@@ -9,10 +9,12 @@
 Reply to messages, copy login codes, answer calls and send files, without picking up your phone.<br>
 No account. No cloud. Just your phone and your PC.
 
+[![Latest release](https://img.shields.io/github/v/release/sarfraznawaz2005/PhoneSync?color=2563eb)](https://github.com/sarfraznawaz2005/PhoneSync/releases/latest)
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2563eb)](#get-started)
 [![Android 8 or later](https://img.shields.io/badge/Android-8%2B-16a34a)](#get-started)
+[![MIT license](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
 
-### Download: [Windows app](https://github.com/sarfraznawaz2005/PhoneSync/raw/main/dist/PhoneSync.exe) · [Android app](https://github.com/sarfraznawaz2005/PhoneSync/raw/main/dist/PhoneSync.apk)
+### Download: [Windows app](https://github.com/sarfraznawaz2005/PhoneSync/releases/latest/download/PhoneSync.exe) · [Android app](https://github.com/sarfraznawaz2005/PhoneSync/releases/latest/download/PhoneSync.apk)
 
 [Get started](#get-started) · [Questions](#questions) · [Full guide](docs/GUIDE.md)
 
@@ -49,8 +51,8 @@ No account. No cloud. Just your phone and your PC.
 
 **You need** 64-bit Windows 10 (version 2004 or later) or Windows 11, the free [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0), and a phone with Android 8 or later.
 
-1. **On the PC:** download [PhoneSync.exe](https://github.com/sarfraznawaz2005/PhoneSync/raw/main/dist/PhoneSync.exe), put it in a folder of your own and start it. It opens in the tray, next to the clock.
-2. **On the phone:** download and install [PhoneSync.apk](https://github.com/sarfraznawaz2005/PhoneSync/raw/main/dist/PhoneSync.apk). Open it and tap the numbered buttons to give it access.
+1. **On the PC:** download [PhoneSync.exe](https://github.com/sarfraznawaz2005/PhoneSync/releases/latest/download/PhoneSync.exe), put it in a folder of your own and start it. It opens in the tray, next to the clock.
+2. **On the phone:** download and install [PhoneSync.apk](https://github.com/sarfraznawaz2005/PhoneSync/releases/latest/download/PhoneSync.apk). Open it and tap the numbered buttons to give it access.
 3. **Pair them:** connect both to the same Wi-Fi. On the PC, click the tray icon, then **⚙ Settings › Pair a phone**. Type the 6-digit code on the phone.
 
 That's it. New notifications now show on your PC. To get popups for them too, turn on **Show desktop popups** in Settings.
@@ -76,6 +78,9 @@ Android 15 and later hide texts with codes from apps like this one. For SMS, tur
 **Why does it stop after a while?**
 Some phones, such as Xiaomi, Oppo, Vivo and Huawei, close background apps. Turn off battery optimisation for PhoneSync, and allow **Autostart** if your phone has it.
 
+**Is it free?**
+Yes. PhoneSync is open source under the MIT license.
+
 **Do I need to root my phone?**
 No. You need USB or wireless debugging only for the USB connection and the phone screen.
 
@@ -89,5 +94,10 @@ No. PhoneSync works with Android phones and Windows PCs.
 
 - [Full guide](docs/GUIDE.md): every button and setting, connection help, security details and known limits
 - [Build it yourself](docs/GUIDE.md#build-it-yourself): `build-pc.bat` makes the PC app, `create-apk.bat` makes the phone app
+- [Releases](https://github.com/sarfraznawaz2005/PhoneSync/releases): what's new in each version
 
 Found a bug or have an idea? [Open an issue](https://github.com/sarfraznawaz2005/PhoneSync/issues). If PhoneSync is useful to you, **a star helps other people find it**.
+
+## License
+
+[MIT](LICENSE)

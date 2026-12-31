@@ -162,3 +162,8 @@ If you lose the key, you must uninstall the old app before you install a new one
 Do not share or commit that folder.
 
 Needs: Android SDK (`ANDROID_HOME`), JDK 17+ (`JAVA_HOME`), and .NET 8 SDK. Gradle is not used.
+
+### Releasing a version (for maintainers)
+
+- `push.bat` commits and pushes. Claude Code writes the commit message when it is installed.
+- `release.bat` asks for the version, builds and checks both apps, writes the notes from the commits, updates `dist`, and publishes the release on GitHub. It needs `gh auth login` once. Or give the number: `release.bat 1.0.0`. The phone app is built again only when its code changed. Then the script stops if the signing key is missing or different, because phones could not update.

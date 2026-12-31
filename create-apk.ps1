@@ -2,13 +2,13 @@
 # Uses only the Android SDK (aapt2, d8, zipalign, apksigner) and the JDK (javac, jar, keytool).
 # First run creates a signing key in mobile\signing\. Keep that folder: the same key is needed
 # so a new APK installs over the old one.
-param([switch]$Install)
+param([switch]$Install, [string]$OutDir)
 
 $ErrorActionPreference = 'Stop'
 $root   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $mobile = Join-Path $root 'mobile'
 $build  = Join-Path $mobile 'build'
-$dist   = Join-Path $root 'dist'
+$dist   = if ($OutDir) { $OutDir } else { Join-Path $root 'dist' }
 $sign   = Join-Path $mobile 'signing'
 
 function Step($m) { Write-Host "==> $m" -ForegroundColor Cyan }

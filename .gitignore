@@ -14,6 +14,7 @@ password.txt
 bin/
 obj/
 mobile/build/
+release/
 dist/*.pdb
 dist/*.tmp
 
